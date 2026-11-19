@@ -39,7 +39,10 @@ export interface DocumentedCommand {
 /** CLI-phrased option notes; a few flags read differently per command. */
 const optionNotes = new Map<string, string>([
   ["window", "the window the command should target. If omitted, the focused window is used"],
-  ["workspace", "the workspace the command should target. If omitted, the focused workspace is used"],
+  [
+    "workspace",
+    "the workspace the command should target. If omitted, the focused workspace is used",
+  ],
   ["no-follow", "keeps the current workspace in view instead of following the assigned window"],
   ["pid", "inspects a raw application window by process ID instead of a window ID"],
 ]);

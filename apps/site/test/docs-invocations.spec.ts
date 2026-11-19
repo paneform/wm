@@ -44,11 +44,8 @@ describe("websocket payload docs", () => {
     expect(wsRows).toHaveLength(1);
     const names = (wsRows[0]?.fields ?? []).map((field) => field.name).sort();
     expect(names).toEqual(["toggle", "type", "windowId"]);
-    for (const field of wsRows[0]?.fields ?? [])
-      expect(field.required).toBe(field.name === "type");
-    expect(wsRows[0]?.note).toContain(
-      "equivalent to wm window float --window <window> --toggle",
-    );
+    for (const field of wsRows[0]?.fields ?? []) expect(field.required).toBe(field.name === "type");
+    expect(wsRows[0]?.note).toContain("equivalent to wm window float --window <window> --toggle");
   });
 
   it("shows both syntaxes for every float argument", () => {

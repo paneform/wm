@@ -61,7 +61,12 @@ const bootstrap = async (store: ObservationStore) => {
     ],
   });
   const engine = await Effect.runPromise(
-    createEngine({ adapter: fake.adapter, configSource: CONFIG_SOURCE, clock: CLOCK, observationStore: store }),
+    createEngine({
+      adapter: fake.adapter,
+      configSource: CONFIG_SOURCE,
+      clock: CLOCK,
+      observationStore: store,
+    }),
   );
   await Effect.runPromise(engine.start());
   return { fake, engine };
@@ -133,9 +138,7 @@ describe("durable workspace arrangement across restarts (issue #6)", () => {
       pending: [],
       workspaceState: {
         focusedWorkspace: "T",
-        workspaces: [
-          { name: "T", visibleOnDisplay: "display:ghost", pinnedDisplayOverride: null },
-        ],
+        workspaces: [{ name: "T", visibleOnDisplay: "display:ghost", pinnedDisplayOverride: null }],
       },
     };
     const h = await bootstrap(store);

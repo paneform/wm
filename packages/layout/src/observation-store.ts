@@ -305,15 +305,15 @@ export function observationDocumentFromLearning(
         samples,
       };
     });
-    const base = {
-      schemaVersion: OBSERVATION_SCHEMA_VERSION,
-      profiles,
-      pending,
-    };
-    return decodeObservationDocument(
-      workspaceState === undefined ? base : { ...base, workspaceState },
-    );
-  }
+  const base = {
+    schemaVersion: OBSERVATION_SCHEMA_VERSION,
+    profiles,
+    pending,
+  };
+  return decodeObservationDocument(
+    workspaceState === undefined ? base : { ...base, workspaceState },
+  );
+}
 
 export function learningFromObservationDocument<Input>(value: Input): LearningStore {
   const document = decodeObservationDocument(value);
