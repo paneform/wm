@@ -8,6 +8,7 @@ import { buildCommand, buildKeybindCommand, helpFor, parseArgs, USAGE } from "..
 import { legacySketchybarSnapshot } from "../src/sketchybar.ts";
 import {
   emptyObservationDocument,
+  OBSERVATION_SCHEMA_VERSION,
   type ObservationDocument,
   type StateSnapshot,
 } from "@paneform/layout";
@@ -148,7 +149,7 @@ describe("createFileConfigSource", () => {
 
 describe("file observation store", () => {
   const documentWithMaximum = (maxWidth: number): ObservationDocument => ({
-    schemaVersion: 1,
+    schemaVersion: OBSERVATION_SCHEMA_VERSION,
     profiles: [
       {
         key: {
