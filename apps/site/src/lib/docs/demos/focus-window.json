@@ -1,0 +1,104 @@
+{
+  "config": {
+    "defaults": {
+      "gap": 8,
+      "margins": {
+        "top": 28
+      }
+    }
+  },
+  "presentation": {
+    "device": "display",
+    "showDock": false,
+    "showKeyboard": false,
+    "interactive": false
+  },
+  "state": {
+    "topology": [
+      {
+        "id": "display:main",
+        "frame": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 900
+        },
+        "primary": true,
+        "workspace": "1"
+      }
+    ],
+    "windows": [
+      {
+        "id": "left-window",
+        "title": "Initially focused window",
+        "workspace": "1",
+        "frame": {
+          "x": 0,
+          "y": 28,
+          "width": 480,
+          "height": 872
+        }
+      },
+      {
+        "id": "middle-window",
+        "title": "Middle window",
+        "workspace": "1",
+        "frame": {
+          "x": 480,
+          "y": 28,
+          "width": 480,
+          "height": 872
+        }
+      },
+      {
+        "id": "right-window",
+        "title": "Right window",
+        "workspace": "1",
+        "frame": {
+          "x": 960,
+          "y": 28,
+          "width": 480,
+          "height": 872
+        }
+      }
+    ],
+    "focusedWindow": "left-window",
+    "focusedWorkspace": "1"
+  },
+  "steps": [
+    {
+      "command": "reconcile",
+      "expect": {
+        "focusedWindow": "left-window"
+      }
+    },
+    {
+      "playback": "start",
+      "command": "window focus --window right-window",
+      "caption": "Focus jumps by ID, skipping the middle window.",
+      "expect": {
+        "focusedWindow": "right-window",
+        "windows": {
+          "left-window": {
+            "frame": {
+              "x": 0,
+              "width": 476
+            }
+          },
+          "middle-window": {
+            "frame": {
+              "x": 484,
+              "width": 472
+            }
+          },
+          "right-window": {
+            "frame": {
+              "x": 964,
+              "width": 476
+            }
+          }
+        }
+      }
+    }
+  ]
+}

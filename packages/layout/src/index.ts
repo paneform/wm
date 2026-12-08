@@ -1,4 +1,5 @@
 export * from "./schema.js";
+export * from "./window-inspection.js";
 export * from "./platform.js";
 export * from "./world.js";
 
@@ -24,6 +25,7 @@ export * from "./events.js";
 export * from "./config.js";
 export * from "./commands.js";
 export * from "./command-syntax.js";
+export * from "./command-docs.js";
 export type { EngineInitialLayout } from "./initial-layout.js";
 export * from "./transport.js";
 export * from "./engine.js";

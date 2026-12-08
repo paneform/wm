@@ -1,6 +1,13 @@
 import { Deferred, Effect, Either, Exit, Fiber, FiberSet, Schema, Scope, Stream } from "effect";
 import type { ConfigSource, PlatformAdapter, Clock } from "./platform.js";
-import { TopologyObservation, WindowObservation, windowIdentityFingerprint } from "./schema.js";
+import {
+  TopologyObservation,
+  WindowObservation,
+  WindowInventory,
+  sameWindowInstance,
+  windowIdentityFingerprint,
+} from "./schema.js";
+import { WindowInspection } from "./window-inspection.js";
 import type {
   Constraints,
   DisplayId,
@@ -116,6 +123,7 @@ import {
   ObservationStoreError,
   type ObservationSnapshot,
   type ObservationStore,
+  type WorkspacePersistentState,
 } from "./observation-store.js";
 import {
   inferInitialTree,
@@ -188,8 +196,6 @@ interface HealthRef {
 type StepFailure = { code: string; message: string; diagnostic?: string };
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
-const TOMBSTONE_TTL_MS = 5 * 60 * 1000;
-
 export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
   Effect.gen(function* () {
     const { adapter, configSource, clock, observationStore } = options;
@@ -201,6 +207,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
     let observationStoreFailed = loadedObservations._tag === "Left";
     let observationRevision = "memory";
     let initialLearning = emptyLearningStore();
+    let initialWorkspaceState: WorkspacePersistentState | undefined;
     if (loadedObservations._tag === "Right" && loadedObservations.right !== null) {
       try {
         if (
@@ -210,6 +217,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
           throw new ObservationStoreError("invalid", "observation revision is invalid");
         }
         initialLearning = learningFromObservationDocument(loadedObservations.right.document);
+        initialWorkspaceState = loadedObservations.right.document.workspaceState;
         observationRevision = loadedObservations.right.revision;
       } catch {
         observationStoreFailed = true;
@@ -233,7 +241,11 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
     let learning: LearningStore = initialLearning;
     let persistedLearning: LearningStore = initialLearning;
     let learningDirty = false;
+    /** Last workspace section written to the store; dirty detection for restarts. */
+    let lastSavedWorkspaceStateJson: string | null =
+      initialWorkspaceState === undefined ? null : JSON.stringify(initialWorkspaceState);
     const tombstones = new Map<WindowId, TombstoneRecord>();
+    const knownInstances = new Map<WindowId, WindowObservation>();
     const overrides = { managed: new Set<WindowId>(), unmanaged: new Set<WindowId>() };
     const firstSeen = new Map<WindowId, Frame>();
     const startupQuarantine = new Set<WindowId>();
@@ -248,14 +260,49 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
     /**
      * Focus tracking (review round 2, issue 6): the authoritative engine
      * intent lives in `world.focusIntent` (atomic with every swap). This
-     * shadow records the focus reported by the LAST observation pass so a
-     * PLATFORM-SIDE CHANGE can be detected: a changed report is newer
-     * information than any earlier engine decision and supersedes the
-     * intent; an unchanged report (stale/delayed snapshots, unrelated
-     * reconciles) never disturbs it.
+     * shadow records the LAST snapshot report for bootstrap change detection.
+     * Once a command or ordered focus event establishes authoritative focus,
+     * cached snapshots cannot supersede it, even when their reported ID changes.
      */
     let lastObservedFocusId: WindowId | null | undefined = undefined;
     let focusGeneration = 0;
+    let hasAuthoritativeFocus = false;
+    let topologyEventGeneration = 0;
+    let verifiedTopologyGeneration = -1;
+    let commandFocusTarget: WindowId | null = null;
+    let commandFocusEchoSeen = false;
+    let commandFocusSequence = 0;
+    let commandFocusExpectedChange = false;
+    const pendingCommandFocusEchoes = new Map<WindowId, number>();
+    const beginCommandFocus = (id: WindowId | null): void => {
+      commandFocusSequence += 1;
+      commandFocusTarget = id;
+      commandFocusEchoSeen = false;
+      commandFocusExpectedChange = id !== null && world.focusIntent?.id !== id;
+    };
+    const rememberCommandFocusEcho = (id: WindowId | null, focused: boolean | undefined): void => {
+      if (id !== null && focused === true && !commandFocusEchoSeen && commandFocusExpectedChange)
+        pendingCommandFocusEchoes.set(id, commandFocusSequence);
+    };
+    const discardCommandFocusEchoesThrough = (sequence: number): void => {
+      for (const [id, generation] of pendingCommandFocusEchoes) {
+        if (generation <= sequence) pendingCommandFocusEchoes.delete(id);
+      }
+    };
+    const consumeCommandFocusEcho = (id: WindowId | null): boolean => {
+      if (id === null) return false;
+      if (id === commandFocusTarget) {
+        commandFocusEchoSeen = true;
+        discardCommandFocusEchoesThrough(commandFocusSequence);
+        return true;
+      }
+      const sequence = pendingCommandFocusEchoes.get(id);
+      if (sequence === undefined) return false;
+      // An ordered later focus retires older expected echoes, including
+      // commands that did not actually change the OS focus at all.
+      discardCommandFocusEchoesThrough(sequence);
+      return true;
+    };
     /**
      * Focus signals consumed from ordered PlatformEvent.focus_changed
      * occurrences (review round 3, issue 5). An event is authoritative newer
@@ -266,19 +313,24 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
      */
     interface ReconcileBatch {
       readonly removals: ReadonlySet<WindowId>;
+      readonly closures?: Set<WindowId> | undefined;
       readonly focusSignals: (WindowId | null)[];
     }
 
     let pendingBatch: ReconcileBatch = { removals: new Set(), focusSignals: [] };
     const pendingFocusSignals: (WindowId | null)[] = [];
 
-    const applyFocusSignal = (id: WindowId | null): void => {
+    const applyFocusSignal = (id: WindowId | null, authoritative = true): void => {
+      // A command commits its own focus atomically. Its activation echo must
+      // not select a workspace before commit, or resurrect it after rollback.
+      if (authoritative && commandFocusTarget !== null && id === commandFocusTarget) return;
       // Deliberately does NOT touch lastObservedFocusId: the event is AHEAD
       // of observation snapshots; polluting snapshot-side state would make
       // the very next refresh look like a competing "change".
       focusGeneration += 1;
+      hasAuthoritativeFocus ||= authoritative;
       world = {
-        ...recordFocusedMember(world, id),
+        ...recordFocusedMember(world, id, true),
         focusIntent: id === null ? null : { id, generation: focusGeneration },
       };
     };
@@ -360,13 +412,32 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
         () => "invalid topology observation",
       );
 
-    const validatedWindows = (): Effect.Effect<ReadonlyArray<WindowObservation>, string> =>
+    const validatedInventory = (): Effect.Effect<WindowInventory, string> =>
       Effect.mapError(
-        Effect.flatMap(adapter.getWindows(), (raw) =>
-          Schema.decodeUnknown(Schema.Array(WindowObservation))(raw),
+        Effect.flatMap(
+          adapter.getWindowInventory?.() ??
+            Effect.map(adapter.getWindows(), (windows) => ({
+              windows,
+              unavailableWindowIds: [],
+              closedWindowIds: [],
+            })),
+          (raw) => Schema.decodeUnknown(WindowInventory)(raw),
         ),
         () => "invalid window observations",
       );
+
+    const validatedWindows = (): Effect.Effect<ReadonlyArray<WindowObservation>, string> =>
+      Effect.map(validatedInventory(), (inventory) => inventory.windows);
+
+    const startupWindows = (): Effect.Effect<ReadonlyArray<WindowObservation>, string> =>
+      Effect.gen(function* () {
+        for (let attempt = 0; attempt < 20; attempt += 1) {
+          const result = yield* Effect.either(validatedWindows());
+          if (result._tag === "Right") return result.right;
+          yield* clock.sleep(250);
+        }
+        return yield* validatedWindows();
+      });
 
     // ------------------------------------------------------------------
     // Learning integration (evidence-gated)
@@ -405,9 +476,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
       ) {
         return false;
       }
-      return (
-        result.focused === true || (result.frontmostPid === observation.pid && result.main === true)
-      );
+      return result.frontmostPid === observation.pid && result.focused === true;
     };
 
     const refreshWindowAfterStale = (id: WindowId): Effect.Effect<void> =>
@@ -447,9 +516,30 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
       syncProfiles();
     };
 
+    /**
+     * Durable workspace arrangement for restarts: focus plus where each
+     * workspace was last revealed. Compared by signature so pure reconcile
+     * passes never rewrite the store.
+     */
+    const workspaceStateFromWorld = (): WorkspacePersistentState => ({
+      focusedWorkspace: world.focusedWorkspace,
+      workspaces: [...world.workspaces.values()]
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((workspace) => ({
+          name: workspace.name,
+          visibleOnDisplay: workspace.visibleOnDisplay,
+          pinnedDisplayOverride: workspace.pinnedDisplayOverride,
+        })),
+    });
+
     const persistLearning = (): Effect.Effect<void, ObservationStoreError> => {
-      if (!learningDirty || observationStore === undefined) {
+      const workspaceState = workspaceStateFromWorld();
+      const workspaceStateJson = JSON.stringify(workspaceState);
+      const workspaceStateDirty = workspaceStateJson !== lastSavedWorkspaceStateJson;
+      if (!learningDirty && !workspaceStateDirty) return Effect.void;
+      if (observationStore === undefined) {
         learningDirty = false;
+        lastSavedWorkspaceStateJson = workspaceStateJson;
         return Effect.void;
       }
       return Effect.gen(function* () {
@@ -457,7 +547,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
           const base = persistedLearning;
           const local = learning;
           const document = yield* Effect.try({
-            try: () => observationDocumentFromLearning(local),
+            try: () => observationDocumentFromLearning(local, workspaceState),
             catch: (error) =>
               error instanceof ObservationStoreError
                 ? error
@@ -481,6 +571,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
             persistedLearning = learning;
             observationRevision = saved.right.revision;
             learningDirty = false;
+            lastSavedWorkspaceStateJson = workspaceStateJson;
             observationStoreFailed = false;
             syncProfiles();
             return;
@@ -503,6 +594,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
             persistedLearning = installed;
             observationRevision = committed.revision;
             learningDirty = false;
+            lastSavedWorkspaceStateJson = workspaceStateJson;
             observationStoreFailed = true;
             syncProfiles();
             setHealth("degraded", "observation_store_durability");
@@ -716,23 +808,32 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
       insertTiledInto(home.name, windowId);
     };
 
-    const doRemove = (windowId: WindowId): void => {
+    const doRemove = (windowId: WindowId, remember = true): void => {
       const home = workspaceContaining(windowId);
       if (home === undefined) return;
       const wasFloating = home.floating.has(windowId);
       const updated = removeFromMembership(windowId, home);
       commitWorkspace(updated);
+      const observation = knownInstances.get(windowId) ?? world.windows.get(windowId);
+      if (!remember || observation === undefined) return;
       tombstones.set(windowId, {
         workspace: home.name,
         floating: wasFloating,
         tree: home.tree,
         parkedFrame: home.parkedFrames.get(windowId) ?? null,
         anchor: firstLeaf(updated.tree),
-        at: clock.now(),
+        observation,
       });
-      for (const [id, tombstone] of tombstones) {
-        if (clock.now() - tombstone.at > TOMBSTONE_TTL_MS) tombstones.delete(id);
-      }
+    };
+
+    const forgetWindowInstance = (id: WindowId): void => {
+      doRemove(id, false);
+      tombstones.delete(id);
+      knownInstances.delete(id);
+      firstSeen.delete(id);
+      shutdownRestoreIntents.delete(id);
+      overrides.managed.delete(id);
+      overrides.unmanaged.delete(id);
     };
 
     // ------------------------------------------------------------------
@@ -740,9 +841,18 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
     // ------------------------------------------------------------------
 
     const stepFailure = (error: GeometryFailure): StepFailure => ({
-      code: error.code === "stale" ? "inventory_stale" : "geometry_rejected",
+      code:
+        error.code === "stale"
+          ? "inventory_stale"
+          : error.code === "unresponsive"
+            ? "unresponsive"
+            : "geometry_rejected",
       message: error.detail ?? "geometry operation failed",
-      diagnostic: JSON.stringify({ outcome: error.outcome, observed: error.observed ?? null }),
+      diagnostic: JSON.stringify({
+        outcome: error.outcome,
+        observed: error.observed ?? null,
+        durationMs: error.durationMs ?? null,
+      }),
     });
 
     const geometryContextFor = (
@@ -795,13 +905,28 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
           ),
         );
         if (result._tag === "Left") {
+          // An AX messaging timeout is evidence of a stalled app — record it.
+          // It must never feed constraint learning (only "rejected" does).
+          if (result.left.code === "unresponsive") {
+            bus.publish("diagnostic", {
+              code: "write_unresponsive",
+              detail: `window ${windowId} (pid ${observation.pid}): ${result.left.detail ?? "AX messaging timed out"}${
+                result.left.durationMs !== undefined
+                  ? ` after ${Math.round(result.left.durationMs)}ms`
+                  : ""
+              }`,
+            });
+          }
           // Resistant behavior marks cooperation (profile-informed skip ahead).
+          // A stalled app cannot refuse anything: rejected evidence during a
+          // stall is an unanswered mutation, not a clamp (bean wm-ixs4).
           const key = profileKeyOfObs(observation);
-          if (key !== null && result.left.code === "rejected") {
+          if (key !== null && result.left.code === "rejected" && result.left.appStalled !== true) {
             setLearning(markCooperation(learning, key, true));
           }
           if (
             result.left.code === "rejected" &&
+            result.left.appStalled !== true &&
             result.left.observed !== undefined &&
             result.left.stable === true &&
             (result.left.stableReads ?? 0) >= 3 &&
@@ -986,29 +1111,64 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
         }
       });
 
+    /**
+     * Restored frames for a revealed workspace's floating members still at
+     * their parking spots: the pre-park frame, clamped into the revealing
+     * display's work area (same policy as shutdownTargetFor).
+     */
+    const floatingRestores = (
+      workspace: WorkspaceState,
+      display: DisplayObservation,
+      observationOf: (id: WindowId) => WindowObservation | undefined,
+    ): Array<{ id: WindowId; frame: Frame }> => {
+      const restores: Array<{ id: WindowId; frame: Frame }> = [];
+      for (const id of workspace.floating) {
+        if (!workspace.parkedFrames.has(id)) continue;
+        const observation = observationOf(id);
+        if (observation === undefined || observation.minimized || observation.hidden) continue;
+        if (classify(observation) === "transient") continue;
+        const fallback =
+          shutdownRestoreIntents.get(id)?.frame ?? firstSeen.get(id) ?? observation.frame;
+        restores.push({ id, frame: clampFrameToBounds(fallback, display.workArea) });
+      }
+      return restores;
+    };
+
     const retileVisible = (workspaceName: string): Effect.Effect<void, StepFailure> =>
       Effect.gen(function* () {
         const workspace = world.workspaces.get(workspaceName);
         if (workspace === undefined || workspace.mode !== "bsp") return;
         const display = displayOf(workspace.visibleOnDisplay);
         if (display === undefined) return;
-        const settings = effectiveSettings(config, workspaceName, display.id);
-        const resolver = constraintsResolver((id) => {
-          const obs = world.windows.get(id);
-          return obs === undefined ? {} : constraintsFor(obs);
-        });
-        const plan = planLayout({
-          tree: workspace.tree,
-          content: contentRect(display, settings.margins),
-          gap: settings.gap,
-          resolve: resolver,
-        });
-        if (!plan.feasible) return;
-        for (const [id, frame] of plan.frames) {
+        const frames = plannedWorkspaceFrames(workspace, display);
+        for (const [id, frame] of frames) {
           const obs = world.windows.get(id);
           if (obs === undefined || obs.minimized || obs.hidden) continue;
           if (withinTolerance(obs.frame, frame, 1)) continue;
           yield* writeFrame(id, frame, 1);
+        }
+        yield* restoreFloatingMembers(workspaceName, workspace, display);
+      });
+
+    /** Write restored frames for parked floating members and clear their
+     * durable parked intents — reveal is the unpark of floating members. */
+    const restoreFloatingMembers = (
+      workspaceName: WorkspaceName,
+      workspace: WorkspaceState,
+      display: DisplayObservation,
+    ): Effect.Effect<void, StepFailure> =>
+      Effect.gen(function* () {
+        for (const { id, frame } of floatingRestores(workspace, display, (id) =>
+          world.windows.get(id),
+        )) {
+          const result = yield* Effect.either(writeFrame(id, frame, 1));
+          if (result._tag === "Left") return yield* Effect.fail(result.left);
+          const current = world.workspaces.get(workspaceName);
+          if (current !== undefined && current.parkedFrames.has(id)) {
+            const parkedFrames = new Map(current.parkedFrames);
+            parkedFrames.delete(id);
+            commitWorkspace({ ...current, parkedFrames });
+          }
         }
       });
 
@@ -1018,7 +1178,12 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
     ): Effect.Effect<void, StepFailure> =>
       Effect.gen(function* () {
         ensureWorkspace(workspaceName);
-        // Park the destination's previous workspace atomically first.
+        // External activation already chose the window. Reveal it before any
+        // old-workspace parking or peer tiling can delay the visible response.
+        yield* revealFocusedMember(workspaceName, displayId);
+        applyPendingFocusSignals();
+        if (world.focusedWorkspace !== workspaceName) return;
+        // Finish parking the displaced workspace after the selected window is visible.
         const displaced = [...world.workspaces.values()].find(
           (ws) => ws.visibleOnDisplay === displayId && ws.name !== workspaceName,
         );
@@ -1035,6 +1200,108 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
         }
         yield* retileVisible(workspaceName);
       });
+
+    const focusedRevealTarget = (workspace: WorkspaceState, display: DisplayObservation) => {
+      const id = world.focusIntent?.id;
+      if (!hasAuthoritativeFocus || id === undefined || !isMemberOf(workspace, id)) return null;
+      const observation = world.windows.get(id);
+      if (observation === undefined || classify(observation) !== "normal") return null;
+      const target = workspace.floating.has(id)
+        ? clampFrameToBounds(
+            shutdownRestoreIntents.get(id)?.frame ?? firstSeen.get(id) ?? observation.frame,
+            display.workArea,
+          )
+        : plannedWorkspaceFrames(workspace, display).get(id);
+      return target === undefined ? null : { id, observation, target };
+    };
+
+    const revealFocusedMember = (
+      name: WorkspaceName,
+      displayId: DisplayId,
+    ): Effect.Effect<void, StepFailure> =>
+      Effect.gen(function* () {
+        const workspace = world.workspaces.get(name);
+        const display = displayOf(displayId);
+        if (workspace === undefined || display === undefined) return;
+        const reveal = focusedRevealTarget(workspace, display);
+        if (reveal === null || withinTolerance(reveal.observation.frame, reveal.target, 1)) return;
+        const observed = yield* writeFocusedReveal(reveal);
+        world = {
+          ...world,
+          windows: new Map(world.windows).set(reveal.id, {
+            ...reveal.observation,
+            frame: observed,
+          }),
+        };
+      });
+
+    interface FocusedReveal {
+      id: WindowId;
+      observation: WindowObservation;
+      target: Frame;
+    }
+
+    const focusedRevealFailure = (id: WindowId, code?: string, detail?: string): StepFailure => ({
+      code:
+        code === "stale" || code === "not_found"
+          ? "inventory_stale"
+          : code === "unresponsive"
+            ? "unresponsive"
+            : "geometry_rejected",
+      message: detail ?? `focused reveal ${id} failed (${code ?? "unknown"})`,
+    });
+
+    const focusedRevealWrite = (reveal: FocusedReveal) => {
+      const expected = { fingerprint: windowIdentityFingerprint(reveal.observation) };
+      const sizeMatches =
+        Math.abs(reveal.observation.frame.width - reveal.target.width) <= 1 &&
+        Math.abs(reveal.observation.frame.height - reveal.target.height) <= 1;
+      return sizeMatches
+        ? adapter.setWindowPosition(reveal.id, { x: reveal.target.x, y: reveal.target.y }, expected)
+        : adapter.setWindowFrame(reveal.id, reveal.target, expected);
+    };
+
+    const repairFocusedReveal = (reveal: FocusedReveal) =>
+      Effect.map(
+        writeFrame(
+          reveal.id,
+          reveal.target,
+          1,
+          undefined,
+          world.topology.displays,
+          reveal.observation,
+          { fingerprint: windowIdentityFingerprint(reveal.observation) },
+        ),
+        (verified) => verified.frame,
+      );
+
+    const verifyFocusedReveal = (
+      reveal: FocusedReveal,
+      result: WriteObservation,
+    ): Effect.Effect<Frame, StepFailure> => {
+      if (
+        result.errorKind === "stale" ||
+        result.errorKind === "not_found" ||
+        result.errorKind === "unresponsive"
+      ) {
+        return Effect.fail(focusedRevealFailure(reveal.id, result.errorKind));
+      }
+      return result.errorKind === undefined &&
+        result.stable &&
+        withinTolerance(result.observed, reveal.target, 1)
+        ? Effect.succeed(result.observed)
+        : repairFocusedReveal(reveal);
+    };
+
+    const writeFocusedReveal = (reveal: FocusedReveal): Effect.Effect<Frame, StepFailure> => {
+      phaseWrites?.add(reveal.id);
+      return Effect.flatMap(
+        Effect.mapError(focusedRevealWrite(reveal), (error) =>
+          focusedRevealFailure(reveal.id, error.code, error.detail),
+        ),
+        (result) => verifyFocusedReveal(reveal, result),
+      );
+    };
 
     const applyAction = (action: Action): Effect.Effect<unknown, StepFailure> =>
       Effect.gen(function* () {
@@ -1075,6 +1342,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                 message: `unknown window ${action.windowId}`,
               } satisfies StepFailure);
             }
+            beginCommandFocus(action.windowId);
             const attempted = yield* Effect.either(
               adapter.focusWindow(action.windowId, {
                 fingerprint: windowIdentityFingerprint(observation),
@@ -1088,6 +1356,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                 message: attempted.left.detail ?? "focus refused",
               } satisfies StepFailure);
             }
+            rememberCommandFocusEcho(action.windowId, attempted.right.focused);
             const result = attempted.right;
             if (!focusSatisfied(result, observation)) {
               if (result.error?.code === "stale") yield* refreshWindowAfterStale(action.windowId);
@@ -1132,7 +1401,11 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                             tombstone.parkedFrame,
                           ),
                   });
-                  world = recordFocusedMember(world, world.focusIntent?.id ?? null);
+                  world = recordFocusedMember(
+                    world,
+                    world.focusIntent?.id ?? null,
+                    hasAuthoritativeFocus && world.focusIntent?.id === action.windowId,
+                  );
                   tombstones.delete(action.windowId);
                   return;
                 }
@@ -1153,7 +1426,11 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
             } else {
               insertTiledInto(action.workspace, action.windowId, action.beside, action.axis);
             }
-            world = recordFocusedMember(world, world.focusIntent?.id ?? null);
+            world = recordFocusedMember(
+              world,
+              world.focusIntent?.id ?? null,
+              hasAuthoritativeFocus && world.focusIntent?.id === action.windowId,
+            );
             tombstones.delete(action.windowId);
             return;
           case "removeWindow":
@@ -1307,10 +1584,13 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
       readonly windows: readonly WindowObservation[] | null;
       readonly before: string;
       readonly failure: ReconcileFailure | null;
+      readonly topologyGeneration?: number;
+      readonly inventory?: WindowInventory;
     }
 
     const observePhase = (batch: ReconcileBatch): Effect.Effect<PhaseObservation> =>
       Effect.gen(function* () {
+        const topologyGeneration = topologyEventGeneration;
         const before = convergenceFingerprint();
         if (queue.isRecovering()) {
           return {
@@ -1331,15 +1611,15 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
             failure: { code: "inventory_stale", message: "invalid topology observation" },
           };
         }
-        const windows = yield* Effect.either(validatedWindows());
-        if (windows._tag === "Left") {
+        const inventory = yield* Effect.either(validatedInventory());
+        if (inventory._tag === "Left") {
           setHealth("degraded", "inventory_stale");
-          bus.publish("diagnostic", { code: "inventory_invalid", detail: windows.left });
+          bus.publish("diagnostic", { code: "inventory_invalid", detail: inventory.left });
           return {
             topology: null,
             windows: null,
             before,
-            failure: { code: "inventory_stale", message: windows.left },
+            failure: { code: "inventory_stale", message: inventory.left },
           };
         }
         const authoritativeEmpty =
@@ -1347,7 +1627,9 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
           world.windows.size > 0 &&
           [...world.windows.keys()].every((id) => batch.removals.has(id));
         if (
-          windows.right.length === 0 &&
+          inventory.right.windows.length === 0 &&
+          inventory.right.unavailableWindowIds.length === 0 &&
+          inventory.right.closedWindowIds.length === 0 &&
           world.windows.size > 0 &&
           topology.right.displays.length > 0 &&
           !authoritativeEmpty
@@ -1364,7 +1646,14 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
             failure: { code: "inventory_stale", message: "window inventory is unavailable" },
           };
         }
-        return { topology: topology.right, windows: windows.right, before, failure: null };
+        return {
+          topology: topology.right,
+          windows: inventory.right.windows,
+          inventory: inventory.right,
+          before,
+          failure: null,
+          topologyGeneration,
+        };
       });
 
     const membershipFocusPhase = (
@@ -1373,11 +1662,16 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
       verifiedWindows: ReadonlyMap<WindowId, WindowObservation>,
     ): PhaseObservation => {
       if (observation.topology === null || observation.windows === null) return observation;
-      for (const [id, tombstone] of tombstones) {
-        if (clock.now() - tombstone.at > TOMBSTONE_TTL_MS) tombstones.delete(id);
+      for (const id of batch.closures ?? []) forgetWindowInstance(id);
+      batch.closures?.clear();
+      for (const id of observation.inventory?.closedWindowIds ?? []) {
+        if (!observation.windows.some((window) => window.id === id)) forgetWindowInstance(id);
       }
       const windows = new Map<WindowId, WindowObservation>();
       for (const item of observation.windows) {
+        const known = knownInstances.get(item.id) ?? tombstones.get(item.id)?.observation;
+        if (known !== undefined && !sameWindowInstance(known, item)) forgetWindowInstance(item.id);
+        knownInstances.set(item.id, item);
         const verified = verifiedWindows.get(item.id);
         windows.set(
           item.id,
@@ -1395,6 +1689,9 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
         }
       }
       world = { ...world, topology: observation.topology, windows };
+      if (observation.topologyGeneration === topologyEventGeneration) {
+        verifiedTopologyGeneration = topologyEventGeneration;
+      }
       // Include signals that arrived during the observation reads. Processing
       // each signal in order preserves a tiled focus even when a later signal
       // targets a not-yet-managed window or transient surface.
@@ -1403,7 +1700,11 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
       const reportedId = [...windows.values()].find((item) => item.focused)?.id ?? null;
       if (reportedId !== lastObservedFocusId) {
         lastObservedFocusId = reportedId;
-        if (focusSignals.length === 0) applyFocusSignal(reportedId);
+        // Snapshots can lag commands/events and carry inactive app-local flags.
+        // Bootstrap from them only until an authoritative focus is established.
+        if (focusSignals.length === 0 && !hasAuthoritativeFocus) {
+          applyFocusSignal(reportedId, false);
+        }
       } else if (world.focusIntent !== null && !windows.has(world.focusIntent.id)) {
         world = { ...world, focusIntent: null };
       }
@@ -1507,6 +1808,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
             // operation. Install it before a waiting command acquires the gate.
             // Splicing makes delivery exactly-once even when reconciliation retries.
             applyPendingFocusSignals();
+            commandFocusTarget = null;
             reconciling = false;
             yield* reconcileGate.release(1);
           }),
@@ -1530,6 +1832,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
           let passBatch = batch;
           const verifiedWindows = new Map<WindowId, WindowObservation>();
           for (let pass = 0; pass < MAX_CONVERGENCE_PASSES; pass += 1) {
+            yield* prioritizeKnownFocus(passBatch);
             const result = yield* runLifecycle(
               {
                 observe: observePhase,
@@ -1573,6 +1876,9 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
               return { ok: false, error: new CommandError(result.failure) };
             }
             if (result.converged) {
+              // Flush durable workspace arrangement changes driven by this
+              // cycle (external focus selection, rule reveals/parks).
+              yield* persistLearningBestEffort();
               return { ok: true };
             }
           }
@@ -1595,6 +1901,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
     const mergePendingBatch = (batch: ReconcileBatch): void => {
       pendingBatch = {
         removals: new Set([...batch.removals, ...pendingBatch.removals]),
+        closures: new Set([...(batch.closures ?? []), ...(pendingBatch.closures ?? [])]),
         focusSignals: [...batch.focusSignals, ...pendingBatch.focusSignals],
       };
     };
@@ -1647,6 +1954,38 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
       });
 
     const gatedReconcile = (): Effect.Effect<void, CommandError> => requestReconcile(true);
+
+    /** A known focus target needs no inventory round trips before its first
+     * guarded write. Changed topology/removals still take the full observe path. */
+    const prioritizeKnownFocus = (batch: ReconcileBatch): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        for (const id of batch.focusSignals.splice(0)) applyFocusSignal(id);
+        applyPendingFocusSignals();
+        if (
+          world.paused ||
+          queue.isRecovering() ||
+          verifiedTopologyGeneration !== topologyEventGeneration
+        )
+          return;
+        const id = world.focusIntent?.id;
+        const workspace = id === undefined ? undefined : workspaceContaining(id);
+        if (
+          id === undefined ||
+          batch.removals.has(id) ||
+          workspace === undefined ||
+          workspace.visibleOnDisplay !== null ||
+          // A parked intent workspace is only revealed when focus selection
+          // AGREES (fresh signal for that window, or a command focused one of
+          // its members). A deliberate workspace focus — e.g. an empty
+          // workspace — must not be overridden by the stale previous intent,
+          // or the parked window flickers between parked and tiled frames.
+          workspace.name !== world.focusedWorkspace
+        )
+          return;
+        const displayId = workspaceFocusDisplay(world, workspace.name);
+        if (displayId !== null)
+          yield* Effect.ignore(revealFocusedMember(workspace.name, displayId));
+      });
 
     // ------------------------------------------------------------------
     // Compound command transaction core — pure reducer → scoped plan →
@@ -1930,6 +2269,14 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
             writes.push({ windowId: id, frame });
           }
         }
+        for (const { id, frame } of floatingRestores(ws, display, acc.observationOf)) {
+          targets.push({ windowId: id, frame });
+          const obs = acc.observationOf(id);
+          if (obs === undefined) continue;
+          if (!withinTolerance(obs.frame, frame, DEFAULT_TOLERANCE)) {
+            writes.push({ windowId: id, frame });
+          }
+        }
         return null;
       };
 
@@ -2058,6 +2405,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
       noOp: boolean;
       preserveLearning: boolean;
       appliedActions: number;
+      focusedWindow: WindowId | null;
     }
 
     const rollbackCompound = (ctx: CompoundCtx): Effect.Effect<void> =>
@@ -2169,6 +2517,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
             noOp: false,
             preserveLearning: false,
             appliedActions: 0,
+            focusedWindow: null,
           };
 
           // ---- tentative phase; finalize on ANY exit incl. interruption.
@@ -2447,6 +2796,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                     failed: results.filter((result) => result.error !== undefined).length,
                   };
                 });
+              beginCommandFocus(focusId);
               const batch = yield* Effect.mapError(
                 operations.length === 0
                   ? Effect.succeed({ operations: [], completed: 0, failed: 0 })
@@ -2457,6 +2807,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                     message: error.detail ?? "native batch failed",
                   }),
               );
+              rememberCommandFocusEcho(focusId, batch.operations[built.writes.length]?.focused);
               const fatalBatchResult = built.writes
                 .map((_, index) => batch.operations[index])
                 .find(
@@ -2761,26 +3112,19 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                 );
               }
               if (focusId !== null && focusResult !== undefined) {
+                ctx.focusedWindow = focusId;
                 focusGeneration += 1;
                 finalDraft = {
                   ...finalDraft,
                   focusIntent: { id: focusId, generation: focusGeneration },
                 };
-                finalDraft = recordFocusedMember(finalDraft, focusId);
+                finalDraft = recordFocusedMember(finalDraft, focusId, true);
                 applied += 1;
               }
               ctx.appliedActions = applied;
               ctx.finalDraft = finalDraft;
               yield* Effect.uninterruptible(
-                Effect.gen(function* () {
-                  yield* Effect.mapError(
-                    persistLearning(),
-                    (error) =>
-                      new CommandError({
-                        code: "internal_error",
-                        message: `observation persistence failed: ${error.message}`,
-                      }),
-                  );
+                Effect.sync(() => {
                   ctx.committed = true;
                 }),
               );
@@ -2790,11 +3134,16 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
               Effect.gen(function* () {
                 if (ctx.noOp) return;
                 if (exit._tag === "Success" || ctx.committed) {
+                  hasAuthoritativeFocus ||= ctx.focusedWindow !== null;
                   world = {
                     ...ctx.finalDraft,
                     profiles: new Map(learning.profiles),
                     epoch: ctx.finalDraft.epoch + 1,
                   };
+                  // Persistence is deliberately NOT on the command path: the
+                  // store save is synchronous, fsync-heavy IO (~16ms measured)
+                  // and would tax every hotkey. Durable state flushes at the
+                  // next converged reconcile and at engine stop instead.
                   for (const restore of ctx.shutdownRestores) {
                     shutdownRestoreIntents.set(restore.windowId, {
                       frame: restore.frame,
@@ -2819,8 +3168,13 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
     // Focused-window / directional resolution (bean wm-pmys parity commands)
     // ------------------------------------------------------------------
 
-    /** Raw platform truth: whatever observation currently reports focused. */
+    /** Authoritative focus, including dialogs; snapshot flags are bootstrap-only. */
     const anyFocusedObservation = (): WindowObservation | null => {
+      if (hasAuthoritativeFocus) {
+        return world.focusIntent === null
+          ? null
+          : (world.windows.get(world.focusIntent.id) ?? null);
+      }
       for (const observation of world.windows.values()) {
         if (observation.focused) return observation;
       }
@@ -2935,7 +3289,9 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
       }
       const intentId = source.focusIntent?.id;
       const logical = intentId === undefined ? undefined : source.windows.get(intentId);
-      const observed = [...source.windows.values()].find((observation) => observation.focused);
+      const observed = hasAuthoritativeFocus
+        ? undefined
+        : [...source.windows.values()].find((observation) => observation.focused);
       const focusedNormal =
         logical !== undefined && classify(logical) === "normal"
           ? logical
@@ -3756,9 +4112,139 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
         }),
       );
 
-    const applyMutation = (command: Command): Effect.Effect<CommandResult, CommandError> =>
+    type ResolveTarget<C> = C extends Command
+      ? C extends { type: "getWindow" }
+        ? C
+        : "windowId" extends keyof C
+          ? Omit<C, "windowId"> & { windowId: string }
+          : C extends { type: "moveWorkspaceToDisplay" | "setWorkspaceMode" }
+            ? Omit<C, "workspace"> & { workspace: string }
+            : C
+      : never;
+    type ResolvedCommand = ResolveTarget<Command>;
+    const resolveCommandTarget = (raw: Command): Effect.Effect<ResolvedCommand, CommandError> =>
+      Effect.gen(function* () {
+        const windowTypes = [
+          "focusWindow",
+          "setWindowFrame",
+          "moveWindow",
+          "resizeWindow",
+          "floatWindow",
+          "tileWindow",
+          "manageWindow",
+          "unmanageWindow",
+          "moveWindowToWorkspace",
+        ];
+        if (windowTypes.includes(raw.type) && "windowId" in raw && raw.windowId !== undefined) {
+          // SAFETY: This window mutation already has its required explicit target.
+          return raw as ResolvedCommand;
+        }
+        if (windowTypes.includes(raw.type)) {
+          // SAFETY: Every window mutation without a target gets a live resolved ID.
+          return { ...raw, windowId: yield* resolveFocusedMoveTarget() } as ResolvedCommand;
+        }
+        if (raw.type === "moveWorkspaceToDisplay" || raw.type === "setWorkspaceMode") {
+          const workspace = raw.workspace ?? focusedWorkspaceForCommand()?.name;
+          if (workspace === undefined)
+            return yield* Effect.fail(
+              new CommandError({ code: "workspace_not_found", message: "no focused workspace" }),
+            );
+          // SAFETY: Both workspace-targeted mutations now have a defined workspace.
+          return { ...raw, workspace } as ResolvedCommand;
+        }
+        // SAFETY: Remaining variants have no optional mutation target to resolve.
+        return raw as ResolvedCommand;
+      });
+    const workspaceFocusDisplay = (source: World, name: WorkspaceName): DisplayId | null => {
+      const workspace = source.workspaces.get(name);
+      const connected = (id: DisplayId | null | undefined): DisplayId | null =>
+        id != null && source.topology.displays.some((display) => display.id === id) ? id : null;
+      return (
+        connected(workspace?.visibleOnDisplay) ??
+        connected(workspace?.pinnedDisplayOverride) ??
+        connected(workspace?.preferredDisplay) ??
+        primaryDisplayIn(source)?.id ??
+        null
+      );
+    };
+
+    const workspaceFocusMember = (
+      source: World,
+      name: WorkspaceName,
+      selectedId?: WindowId,
+    ): WindowId | null => {
+      const workspace = source.workspaces.get(name);
+      if (workspace === undefined) return null;
+      const members = [...tiledMembers(workspace.tree), ...workspace.floating].filter(
+        (id) => id !== EMPTY_TREE_LEAF && source.windows.has(id),
+      );
+      if (selectedId !== undefined) return members.includes(selectedId) ? selectedId : null;
+      return workspace.lastFocusedMember !== null && members.includes(workspace.lastFocusedMember)
+        ? workspace.lastFocusedMember
+        : (members[0] ?? null);
+    };
+
+    const workspaceFocusCapture = (name: WorkspaceName) => {
+      const displayId = workspaceFocusDisplay(world, name);
+      const ids = Array.from(
+        new Set([
+          ...memberIdsOf(world.focusedWorkspace),
+          ...memberIdsOf(name),
+          ...occupantIdsOfDisplay(displayId),
+        ]),
+      );
+      return { displayId, tracked: { kind: "known" as const, ids } };
+    };
+
+    const workspaceFocusReducer =
+      (name: WorkspaceName, displayId: DisplayId | null) =>
+      ({ intents, buffer }: { intents: CompoundIntent[]; buffer: BufferedEvent[] }) =>
+      (w0: World): World => {
+        let w = ensureWorkspaceIn(w0, name);
+        w = { ...w, focusedWorkspace: name };
+        // An empty destination has no member to focus: retire the previous
+        // focus intent. Parking the old workspace while its window stays the
+        // intent would re-reveal it every pass (empty-workspace flicker).
+        if (workspaceFocusMember(w, name) === null) w = { ...w, focusIntent: null };
+        buffer.push({ topic: "focus", payload: { workspace: name } });
+        if (displayId !== null) w = revealIn(w, intents, name, displayId);
+        return w;
+      };
+
+    const validateWorkspaceFocus = (
+      draft: World,
+      name: WorkspaceName,
+      displayId: DisplayId | null,
+      selectedId?: WindowId,
+    ): CommandError | null => {
+      if (workspaceFocusDisplay(draft, name) !== displayId) {
+        return new CommandError({
+          code: "topology_unstable",
+          message: "focus workspace destination changed during capture",
+        });
+      }
+      return selectedId !== undefined && workspaceFocusMember(draft, name, selectedId) === null
+        ? new CommandError({
+            code: "inventory_stale",
+            message: `focus window ${selectedId} vanished during capture`,
+          })
+        : null;
+    };
+
+    const focusWorkspaceMember = (name: WorkspaceName, selectedId?: WindowId) => {
+      const { displayId, tracked } = workspaceFocusCapture(name);
+      return executeCompound(
+        tracked,
+        workspaceFocusReducer(name, displayId),
+        (draft) => validateWorkspaceFocus(draft, name, displayId, selectedId),
+        (draft) => workspaceFocusMember(draft, name, selectedId),
+      );
+    };
+
+    const applyMutation = (raw: Command): Effect.Effect<CommandResult, CommandError> =>
       Effect.gen(function* () {
         yield* failIfStopping();
+        const command = yield* resolveCommandTarget(raw);
         switch (command.type) {
           case "pause":
             yield* setNativeHotkeySwallowing(false);
@@ -3781,8 +4267,44 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
             if (!next) yield* Effect.ignore(gatedReconcile());
             break;
           }
-          case "moveFocusedWindowToWorkspace": {
-            const windowId = yield* resolveFocusedMoveTarget();
+          case "moveWindowToWorkspace": {
+            const windowId = command.windowId;
+            if (command.follow === false) {
+              const sourceWs = workspaceContaining(windowId);
+              if (sourceWs?.name === command.workspace) break;
+              const movingFocused =
+                world.focusIntent?.id === windowId || world.windows.get(windowId)?.focused === true;
+              const remainingFocus = movingFocused
+                ? (memberIdsOf(sourceWs?.name ?? "").find((id) => id !== windowId) ?? null)
+                : null;
+              const affected = [
+                ...new Set([
+                  windowId,
+                  ...(sourceWs ? memberIdsOf(sourceWs.name) : []),
+                  ...memberIdsOf(command.workspace),
+                ]),
+              ];
+              yield* executeCompound(
+                { kind: "known", ids: affected },
+                ({ intents, base }) =>
+                  (w0) => {
+                    const w = moveWindowBetweenWorkspacesIn(w0, windowId, command.workspace, base);
+                    intents.push({ kind: "retile", workspace: command.workspace });
+                    if (
+                      sourceWs &&
+                      sourceWs.name !== command.workspace &&
+                      sourceWs.visibleOnDisplay !== null
+                    )
+                      intents.push({ kind: "retile", workspace: sourceWs.name });
+                    return movingFocused && remainingFocus === null
+                      ? { ...w, focusIntent: null }
+                      : w;
+                  },
+                undefined,
+                () => remainingFocus,
+              );
+              break;
+            }
             // Actual membership drives the display decision — NOT
             // world.focusedWorkspace (review issue 2).
             const sourceWs =
@@ -3838,6 +4360,8 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                   }
                   return w;
                 },
+              undefined,
+              () => windowId,
             );
             break;
           }
@@ -3957,12 +4481,13 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                   );
                 }
                 focusGeneration += 1;
+                hasAuthoritativeFocus = true;
                 world = {
                   ...world,
                   focusIntent: { id: neighborId, generation: focusGeneration },
                 };
                 const ws = world.workspaces.get(ctx.workspaceName);
-                if (ws !== undefined) world = recordFocusedMember(world, neighborId);
+                if (ws !== undefined) world = recordFocusedMember(world, neighborId, true);
               }),
             );
             break;
@@ -4046,116 +4571,28 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
             yield* Effect.ignore(gatedReconcile());
             break;
           }
-          case "floatWindow":
-            doFloat(command.windowId);
+          case "floatWindow": {
+            // `toggle` is state-relative (like togglePause): the floating/tiled
+            // decision reads committed membership inside the serialized
+            // transaction step, never before the queue.
+            if (command.toggle === true) {
+              const isFloating = [...world.workspaces.values()].some((ws) =>
+                ws.floating.has(command.windowId),
+              );
+              if (isFloating) doTile(command.windowId);
+              else doFloat(command.windowId);
+            } else {
+              doFloat(command.windowId);
+            }
             yield* Effect.ignore(gatedReconcile());
             break;
+          }
           case "tileWindow":
             doTile(command.windowId);
             yield* Effect.ignore(gatedReconcile());
             break;
-          case "moveWindowToWorkspace": {
-            const sourceWs = workspaceContaining(command.windowId);
-            const affected = Array.from(
-              new Set([
-                command.windowId,
-                ...(sourceWs ? memberIdsOf(sourceWs.name) : []),
-                ...memberIdsOf(command.workspace),
-              ]),
-            );
-            yield* executeCompound(
-              { kind: "known", ids: affected },
-              ({ intents, base }) =>
-                (w0) => {
-                  const w = moveWindowBetweenWorkspacesIn(
-                    w0,
-                    command.windowId,
-                    command.workspace,
-                    base,
-                  );
-                  intents.push({ kind: "retile", workspace: command.workspace });
-                  if (
-                    sourceWs !== undefined &&
-                    sourceWs.name !== command.workspace &&
-                    sourceWs.visibleOnDisplay !== null
-                  ) {
-                    intents.push({ kind: "retile", workspace: sourceWs.name });
-                  }
-                  return w;
-                },
-            );
-            break;
-          }
           case "focusWorkspace": {
-            // NO live mutation here: a missing workspace is created only
-            // inside the draft reducer (review round 3, issue 1). Displaced
-            // occupants of the target display are captured up front.
-            const prevName = world.focusedWorkspace;
-            const existingNext = world.workspaces.get(command.name);
-            const connectedDisplay = (id: DisplayId | null): DisplayId | null =>
-              id !== null && world.topology.displays.some((display) => display.id === id)
-                ? id
-                : null;
-            const desiredDisplayPre = existingNext
-              ? (connectedDisplay(existingNext.visibleOnDisplay) ??
-                connectedDisplay(existingNext.pinnedDisplayOverride) ??
-                connectedDisplay(existingNext.preferredDisplay) ??
-                primaryDisplay()?.id ??
-                null)
-              : (primaryDisplay()?.id ?? null);
-            const affected = Array.from(
-              new Set([
-                ...memberIdsOf(prevName),
-                ...(existingNext ? memberIdsOf(command.name) : []),
-                ...occupantIdsOfDisplay(desiredDisplayPre),
-              ]),
-            );
-            const desiredDisplayIn = (draft: World): DisplayId | null => {
-              const nextWs = draft.workspaces.get(command.name);
-              const connected = (id: DisplayId | null): DisplayId | null =>
-                id !== null && draft.topology.displays.some((display) => display.id === id)
-                  ? id
-                  : null;
-              return nextWs
-                ? (connected(nextWs.visibleOnDisplay) ??
-                    connected(nextWs.pinnedDisplayOverride) ??
-                    connected(nextWs.preferredDisplay) ??
-                    primaryDisplayIn(draft)?.id ??
-                    null)
-                : (primaryDisplayIn(draft)?.id ?? null);
-            };
-            yield* executeCompound(
-              { kind: "known", ids: affected },
-              ({ intents, buffer }) =>
-                (w0) => {
-                  let w = ensureWorkspaceIn(w0, command.name);
-                  const desiredDisplay = desiredDisplayIn(w);
-                  w = { ...w, focusedWorkspace: command.name };
-                  buffer.push({ topic: "focus", payload: { workspace: command.name } });
-                  if (desiredDisplay !== null) {
-                    w = revealIn(w, intents, command.name, desiredDisplay);
-                  }
-                  return w;
-                },
-              (draft) =>
-                desiredDisplayIn(draft) === desiredDisplayPre
-                  ? null
-                  : new CommandError({
-                      code: "topology_unstable",
-                      message: "focus workspace destination changed during capture",
-                    }),
-              (draft) => {
-                const workspace = draft.workspaces.get(command.name);
-                if (workspace === undefined) return null;
-                const members = [...tiledMembers(workspace.tree), ...workspace.floating].filter(
-                  (id) => id !== EMPTY_TREE_LEAF && draft.windows.has(id),
-                );
-                return workspace.lastFocusedMember !== null &&
-                  members.includes(workspace.lastFocusedMember)
-                  ? workspace.lastFocusedMember
-                  : (members[0] ?? null);
-              },
-            );
+            yield* focusWorkspaceMember(command.name);
             break;
           }
           case "moveWorkspaceToDisplay": {
@@ -4228,6 +4665,11 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
             yield* gatedReconcile();
             break;
           case "focusWindow": {
+            const workspace = workspaceContaining(command.windowId);
+            if (workspace !== undefined && workspace.visibleOnDisplay === null) {
+              yield* focusWorkspaceMember(workspace.name, command.windowId);
+              break;
+            }
             yield* runExclusive(
               Effect.gen(function* () {
                 const applied = yield* Effect.either(
@@ -4237,11 +4679,12 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                 // engine focus intent records only REAL successes.
                 if (applied._tag === "Right") {
                   focusGeneration += 1;
+                  hasAuthoritativeFocus = true;
                   world = {
                     ...world,
                     focusIntent: { id: command.windowId, generation: focusGeneration },
                   };
-                  world = recordFocusedMember(world, command.windowId);
+                  world = recordFocusedMember(world, command.windowId, true);
                 } else if (applied.left.code !== "window_not_controllable") {
                   return yield* Effect.fail(
                     new CommandError({
@@ -4286,10 +4729,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
             if (outcome._tag === "Left") {
               return yield* Effect.fail(
                 new CommandError({
-                  code:
-                    outcome.left.code === "inventory_stale"
-                      ? "inventory_stale"
-                      : "geometry_rejected",
+                  code: mapStepCode(outcome.left.code),
                   message: outcome.left.message,
                 }),
               );
@@ -4310,10 +4750,59 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
         submittedAt: p.submittedAt,
       }));
 
+    const inspectionRead = (id: WindowId | undefined, pid?: number) => {
+      if (pid !== undefined) return adapter.inspectApplication?.(pid);
+      if (id === undefined) return undefined;
+      return (
+        adapter.inspectWindow?.(id) ?? Effect.map(adapter.getWindow(id), (window) => ({ window }))
+      );
+    };
+
+    const decodeInspection = (raw: WindowInspection, id: WindowId | undefined, pid?: number) => {
+      const parsed = Schema.decodeUnknownEither(WindowInspection)(raw);
+      if (
+        Either.isLeft(parsed) ||
+        (parsed.right.window !== null && parsed.right.window.id !== id) ||
+        (parsed.right.diagnostics !== undefined &&
+          (parsed.right.diagnostics.target.windowId !== (id ?? null) ||
+            (pid !== undefined && parsed.right.diagnostics.target.pid !== pid)))
+      ) {
+        return Effect.fail(
+          new CommandError({ code: "inventory_stale", message: "invalid live window inspection" }),
+        );
+      }
+      return Effect.succeed(parsed.right);
+    };
+
+    const observeWindow = (
+      id: WindowId | undefined,
+      pid?: number,
+    ): Effect.Effect<WindowInspection, CommandError> =>
+      Effect.gen(function* () {
+        const read = inspectionRead(id, pid);
+        if (read === undefined)
+          return yield* Effect.fail(
+            new CommandError({
+              code: "invalid_request",
+              message: "application inspection is not supported by this platform",
+            }),
+          );
+        const raw = yield* Effect.mapError(
+          read,
+          (error) =>
+            new CommandError({
+              code: mapStepCode(error.code),
+              message: error.detail ?? "window observation failed",
+            }),
+        );
+        return yield* decodeInspection(raw, id, pid);
+      });
+
     const commandBus: CommandBus = createCommandBus({
       clock,
       queue,
       getWorld: () => world,
+      observeWindow,
       health: () => health.state,
       applyMutation,
       probeWindowLimits,
@@ -4349,7 +4838,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
       );
     };
 
-    const shutdownTiledFrames = (
+    const plannedWorkspaceFrames = (
       workspace: WorkspaceState,
       display: DisplayObservation,
     ): ReadonlyMap<WindowId, Frame> => {
@@ -4411,7 +4900,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
             continue;
           }
           const layoutKey = `${workspace.name}\u0000${display.id}`;
-          const tiledFrames = layouts.get(layoutKey) ?? shutdownTiledFrames(workspace, display);
+          const tiledFrames = layouts.get(layoutKey) ?? plannedWorkspaceFrames(workspace, display);
           layouts.set(layoutKey, tiledFrames);
           const frame = shutdownTargetFor(workspace, windowId, display, tiledFrames);
           if (frame === undefined) {
@@ -4592,11 +5081,51 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
       Effect.gen(function* () {
         if (world.paused) return;
         const topology = yield* Effect.orDie(validatedTopology());
-        const observations = yield* Effect.orDie(validatedWindows());
+        const observations = yield* Effect.orDie(startupWindows());
         const windows = new Map(observations.map((observation) => [observation.id, observation]));
         lastObservedFocusId = observations.find((observation) => observation.focused)?.id ?? null;
         world = { ...world, topology, windows };
-        for (const observation of observations) firstSeen.set(observation.id, observation.frame);
+        // Durable workspace arrangement (v2 observation documents): restore
+        // focus and visibility before admission so placement and the
+        // reveal-focused-workspace rule agree with the pre-restart desktop.
+        // v1 documents (section absent) skip restoration and keep the
+        // previous default-focused-startup behavior.
+        if (initialWorkspaceState !== undefined) {
+          const connected = new Set(topology.displays.map((display) => display.id));
+          const claimed = new Set<DisplayId>();
+          const workspaces = new Map(world.workspaces);
+          for (const entry of initialWorkspaceState.workspaces) {
+            const existing = workspaces.get(entry.name) ?? emptyWorkspace(entry.name);
+            const visibleOnDisplay =
+              entry.visibleOnDisplay !== null &&
+              connected.has(entry.visibleOnDisplay) &&
+              !claimed.has(entry.visibleOnDisplay)
+                ? entry.visibleOnDisplay
+                : null;
+            if (visibleOnDisplay !== null) claimed.add(visibleOnDisplay);
+            workspaces.set(entry.name, {
+              ...existing,
+              visibleOnDisplay,
+              pinnedDisplayOverride:
+                entry.pinnedDisplayOverride !== null && connected.has(entry.pinnedDisplayOverride)
+                  ? entry.pinnedDisplayOverride
+                  : null,
+            });
+          }
+          const restoredFocus = initialWorkspaceState.focusedWorkspace;
+          world = {
+            ...world,
+            workspaces,
+            focusedWorkspace:
+              restoredFocus === null || workspaces.has(restoredFocus)
+                ? restoredFocus
+                : world.focusedWorkspace,
+          };
+        }
+        for (const observation of observations) {
+          firstSeen.set(observation.id, observation.frame);
+          knownInstances.set(observation.id, observation);
+        }
 
         const ctx = makeCtx();
         const groups = new Map<WorkspaceName, WindowObservation[]>();
@@ -4809,7 +5338,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
     const hydrateInitialLayout = (initialLayout: EngineInitialLayout): Effect.Effect<void> =>
       Effect.gen(function* () {
         const topology = yield* Effect.orDie(validatedTopology());
-        const observations = yield* Effect.orDie(validatedWindows());
+        const observations = yield* Effect.orDie(startupWindows());
         const windows = new Map(observations.map((observation) => [observation.id, observation]));
         const resolved = resolveInitialLayout(
           initialLayout,
@@ -4853,7 +5382,10 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                 : null,
           });
         }
-        for (const observation of observations) firstSeen.set(observation.id, observation.frame);
+        for (const observation of observations) {
+          firstSeen.set(observation.id, observation.frame);
+          knownInstances.set(observation.id, observation);
+        }
         lastObservedFocusId = focused;
         if (focused !== null) focusGeneration += 1;
         world = {
@@ -4972,6 +5504,16 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
             fibers,
             Stream.runForEach(adapter.events, (event) =>
               Effect.gen(function* () {
+                // Stall telemetry is identification, not layout input: record
+                // and continue without triggering a reconcile pass.
+                if (event.kind === "ax_stall" || event.kind === "ax_recover") {
+                  const detail =
+                    event.kind === "ax_stall"
+                      ? `pid ${event.pid}${event.app !== undefined ? ` (${event.app})` : ""} — AX messaging timed out`
+                      : `pid ${event.pid} — AX messaging recovered`;
+                  bus.publish("diagnostic", { code: event.kind, detail });
+                  return;
+                }
                 if (!startupReady) {
                   if (options.initialLayout === undefined && event.kind === "focus_changed") {
                     pendingFocusSignals.push(event.windowId);
@@ -4982,10 +5524,26 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                   pendingBatch = {
                     ...pendingBatch,
                     removals: new Set(pendingBatch.removals).add(event.windowId),
+                    closures:
+                      event.closed === true
+                        ? new Set(pendingBatch.closures).add(event.windowId)
+                        : pendingBatch.closures,
                   };
                 }
+                if (
+                  event.kind === "topology_changed" ||
+                  event.kind === "space_changed" ||
+                  event.kind === "sleep" ||
+                  event.kind === "wake"
+                )
+                  topologyEventGeneration += 1;
                 if (event.kind === "focus_changed") {
-                  pendingFocusSignals.push(event.windowId);
+                  // Command echoes still request observation, but cannot become
+                  // a new workspace selection before commit or after rollback.
+                  if (!consumeCommandFocusEcho(event.windowId)) {
+                    pendingCommandFocusEchoes.clear();
+                    pendingFocusSignals.push(event.windowId);
+                  }
                 }
                 yield* Effect.ignore(requestReconcile(false));
               }),
@@ -5039,6 +5597,8 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                   pendingCycle = null;
                 }
                 const restoration = yield* runExclusive(restoreParkedWindows());
+                // Last-chance flush of the durable workspace arrangement.
+                yield* persistLearningBestEffort();
                 shutdownReport = yield* collectShutdownReport(restoration);
               }),
             ),

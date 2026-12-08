@@ -28,6 +28,7 @@ struct CapabilitiesValue: Codable, Equatable, Sendable {
 struct WindowValue: Codable, Equatable, Sendable {
   var id: String
   var pid: Int
+  var appName: String? = nil
   var bundleId: String?
   var executablePath: String?
   var title: String?
@@ -39,6 +40,13 @@ struct WindowValue: Codable, Equatable, Sendable {
   var fullscreen: Bool
   var focused: Bool
   var capabilities: CapabilitiesValue
+  var instanceId: String? = nil
+}
+
+struct WindowInventoryValue: Encodable, Sendable {
+  var windows: [WindowValue]
+  var unavailableWindowIds: [String]
+  var closedWindowIds: [String]
 }
 
 /// Mirrors the engine's DisplayObservation schema exactly.
@@ -68,6 +76,11 @@ struct WriteValue: Codable, Equatable, Sendable {
   var stable: Bool
   var stableReads: Int? = nil
   var errorKind: String?
+  /** Wall-clock duration of the whole write operation, in milliseconds. */
+  var durationMs: Double?
+  /** Owning app's AX messaging was stalled at settle time — the outcome must
+   * never read as clamp evidence downstream (bean wm-ixs4). */
+  var appStalled: Bool?
 }
 
 struct BatchOperationValue: Decodable, Sendable {
@@ -123,7 +136,9 @@ enum ResultPayload: Encodable {
   case subscribed
   case topology(TopologyValue)
   case windows([WindowValue])
+  case inventory(WindowInventoryValue)
   case window(WindowValue?)
+  case inspection(WindowInspectionValue)
   case write(WriteValue)
   case batch(BatchResultValue)
   case focus(FocusValue)
@@ -143,8 +158,12 @@ enum ResultPayload: Encodable {
       try container.encode(TopologyPayload(topology: topology))
     case .windows(let windows):
       try container.encode(WindowsPayload(windows: windows))
+    case .inventory(let inventory):
+      try container.encode(inventory)
     case .window(let window):
       try container.encode(WindowPayload(window: window))
+    case .inspection(let inspection):
+      try container.encode(inspection)
     case .write(let write):
       try container.encode(write)
     case .batch(let batch):
@@ -231,13 +250,15 @@ struct ErrorMessage: Encodable {
 enum EventMessage: Encodable {
   case topologyChanged
   case windowAdded(WindowValue)
-  case windowRemoved(windowId: String)
+  case windowRemoved(windowId: String, closed: Bool = false)
   case windowChanged(WindowValue)
   case focusChanged(windowId: String?)
   case spaceChanged
   case sleep
   case wake
   case keybind(action: String)
+  case axStall(pid: Int32, app: String?)
+  case axRecover(pid: Int32)
 
   var name: String {
     switch self {
@@ -250,6 +271,8 @@ enum EventMessage: Encodable {
     case .sleep: "sleep"
     case .wake: "wake"
     case .keybind: "keybind"
+    case .axStall: "ax_stall"
+    case .axRecover: "ax_recover"
     }
   }
 
@@ -263,15 +286,21 @@ enum EventMessage: Encodable {
       try container.encode(action, forKey: .action)
     case .windowAdded(let window), .windowChanged(let window):
       try container.encode(window, forKey: .window)
-    case .windowRemoved(let windowId):
+    case .windowRemoved(let windowId, let closed):
       try container.encode(windowId, forKey: .windowId)
+      if closed { try container.encode(true, forKey: .closed) }
     case .focusChanged(let windowId):
       try container.encode(windowId, forKey: .windowId)
+    case .axStall(let pid, let app):
+      try container.encode(pid, forKey: .pid)
+      try container.encodeIfPresent(app, forKey: .app)
+    case .axRecover(let pid):
+      try container.encode(pid, forKey: .pid)
     }
   }
 
   private enum CodingKeys: String, CodingKey {
-    case ev, window, windowId, action
+    case ev, window, windowId, action, pid, app, closed
   }
 }
 
@@ -282,14 +311,16 @@ enum EventMessage: Encodable {
 /// mismatch aborts the write with `stale` and leaves the window untouched.
 ///
 /// Single REQUIRED fingerprint token (`JSON.stringify([pid, role ?? null,
-/// subrole ?? null])`) — deliberately avoids the absent-vs-null JSON
+/// subrole ?? null, ...optionalInstanceId])`) — deliberately avoids the absent-vs-null JSON
 /// ambiguity for optional metadata fields.
 struct ExpectedIdentityValue: Decodable, Sendable {
   var fingerprint: String
 
   /// MUST mirror the engine's canonical format exactly. AX roles/subroles
   /// are constrained identifiers; quotes are escaped defensively anyway.
-  static func fingerprint(pid: Int, role: String?, subrole: String?) -> String {
+  static func fingerprint(pid: Int, role: String?, subrole: String?, instanceId: String? = nil)
+    -> String
+  {
     func enc(_ v: String?) -> String {
       guard let v else { return "null" }
       return "\""
@@ -297,7 +328,8 @@ struct ExpectedIdentityValue: Decodable, Sendable {
         .replacingOccurrences(of: "\"", with: "\\\"")
         + "\""
     }
-    return "[\(pid),\(enc(role)),\(enc(subrole))]"
+    let suffix = instanceId.map { ",\(enc($0))" } ?? ""
+    return "[\(pid),\(enc(role)),\(enc(subrole))\(suffix)]"
   }
 }
 
@@ -305,6 +337,7 @@ struct RequestMessage: Decodable, Sendable {
   var op: String
   var reqId: String?
   var id: String?
+  var pid: Int32?
   var frame: FrameValue?
   /// "frame" | "position" | "size"
   var mode: String?

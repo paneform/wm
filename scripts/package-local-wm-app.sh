@@ -8,9 +8,14 @@ ICON_DOCUMENT="$ROOT/assets/wm-clean.icon"
 NODE_RUNTIME="${WM_NODE_RUNTIME:-$(command -v node)}"
 PATH="/usr/bin:/bin:/usr/sbin:/sbin"
 export PATH
+PACKAGE_VERSION="$(plutil -extract version raw -expect string -o - "$ROOT/package.json")"
+[[ "$PACKAGE_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
+  echo "package version must be numeric major.minor.patch: $PACKAGE_VERSION" >&2
+  exit 1
+}
 APP_ROOT="$HOME/.local/libexec/wm"
 APP="${WM_APP_PATH:-$APP_ROOT/wm.app}"
-SIGNING_SELECTOR="${WM_CODESIGN_IDENTITY:-WM Local Code Signing}"
+SIGNING_SELECTOR="${WM_CODESIGN_IDENTITY:-Developer ID Application: Allan Deutsch (WCW44PJWTC)}"
 SIGNING_KEYCHAIN="${WM_CODESIGN_KEYCHAIN:-}"
 SIGNING_SELECTOR_LOWER="$(printf '%s' "$SIGNING_SELECTOR" | tr '[:upper:]' '[:lower:]')"
 LOCK_KEYCHAIN=false
@@ -68,7 +73,7 @@ case "$APP" in
   *) echo "WM_APP_PATH must be an app bundle directly under $APP_ROOT" >&2; exit 1 ;;
 esac
 
-if [[ -z "${WM_CODESIGN_IDENTITY+x}" && -z "${WM_CODESIGN_KEYCHAIN+x}" ]]; then
+if [[ "$SIGNING_SELECTOR" == "WM Local Code Signing" && -z "${WM_CODESIGN_KEYCHAIN+x}" ]]; then
   SIGNING_KEYCHAIN="$HOME/Library/Keychains/wm-local-signing.keychain-db"
   [[ -e "$SIGNING_KEYCHAIN" ]] || {
     echo "local signing keychain not found: $SIGNING_KEYCHAIN" >&2
@@ -100,7 +105,7 @@ done < <(list_identities)
 
 if (( ${#matches[@]} != 1 )); then
   echo "expected one code-signing identity for '$SIGNING_SELECTOR', found ${#matches[@]}" >&2
-  echo "run scripts/create-local-signing-identity.sh or set WM_CODESIGN_IDENTITY to an exact name or fingerprint" >&2
+  echo "install the Developer ID Application certificate or set WM_CODESIGN_IDENTITY to an exact name or fingerprint" >&2
   exit 1
 fi
 SIGNING_FINGERPRINT="${matches[0]}"
@@ -157,7 +162,7 @@ if [[ ! -f "$RESOURCES/Assets.car" ]] && ! find "$RESOURCES" -maxdepth 1 -name '
   echo "asset compiler did not generate app icon resources" >&2
   exit 1
 fi
-cat >"$CONTENTS/Info.plist" <<'EOF'
+cat >"$CONTENTS/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -166,13 +171,14 @@ cat >"$CONTENTS/Info.plist" <<'EOF'
   <key>CFBundleDisplayName</key><string>wm</string>
   <key>CFBundleExecutable</key><string>wm</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.0.1</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>$PACKAGE_VERSION</string>
+  <key>CFBundleVersion</key><string>$PACKAGE_VERSION</string>
   <key>LSUIElement</key><true/>
   <key>NSAccessibilityUsageDescription</key><string>WM manages and focuses application windows.</string>
   <key>NSScreenCaptureUsageDescription</key><string>WM reads window metadata for window management.</string>
 </dict></plist>
 EOF
+plutil -insert PaneformVersion -string "$PACKAGE_VERSION" "$CONTENTS/Info.plist"
 /usr/libexec/PlistBuddy -c "Merge $ICON_INFO" "$CONTENTS/Info.plist"
 plutil -lint "$CONTENTS/Info.plist" >/dev/null
 codesign --verify --strict "$RUNTIME"

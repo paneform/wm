@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { makeWindowDiagnostics } from "./helpers/window-diagnostics.ts";
 import { Cause, Effect, Exit, Fiber, Stream } from "effect";
 import { createEngine } from "../src/engine.ts";
 import type { Engine } from "../src/engine.ts";
@@ -63,6 +64,7 @@ const bootstrap = async (
   wrap?: (inner: PlatformAdapter, refs: EngineRefs) => PlatformAdapter,
   observationStore?: ObservationStore,
   retainWrappedBatch = false,
+  configSource: ConfigSource = CONFIG_SOURCE,
 ): Promise<Harness> => {
   const fake = createFakePlatform({
     clock: CLOCK,
@@ -90,8 +92,8 @@ const bootstrap = async (
   })();
   const engine = await Effect.runPromise(
     observationStore === undefined
-      ? createEngine({ adapter, configSource: CONFIG_SOURCE, clock: CLOCK })
-      : createEngine({ adapter, configSource: CONFIG_SOURCE, clock: CLOCK, observationStore }),
+      ? createEngine({ adapter, configSource, clock: CLOCK })
+      : createEngine({ adapter, configSource, clock: CLOCK, observationStore }),
   );
   refs.engine = engine;
   await Effect.runPromise(engine.start());
@@ -117,7 +119,7 @@ const seedWorkspace = async (h: Harness, ids: readonly WindowId[]): Promise<void
     const snap = await h.snapshot();
     const ws1 = snap.workspaces.find((ws) => ws.name === "1");
     if (!ws1?.members.includes(id)) {
-      await h.run({ type: "moveWindowToWorkspace", windowId: id, workspace: "1" });
+      await h.run({ type: "moveWindowToWorkspace", windowId: id, workspace: "1", follow: false });
     }
   }
   await h.run({ type: "reconcile" });
@@ -161,7 +163,101 @@ describe("togglePause", () => {
   });
 });
 
-describe("moveFocusedWindowToWorkspace", () => {
+describe("floatWindow toggle", () => {
+  test("omitted target resolves to the focused window; tiled ⇄ floating", async () => {
+    const h = await bootstrap();
+    const first = h.fake.addWindow(makeWindow({ x: 100, y: 100 }));
+    const second = h.fake.addWindow(makeWindow({ x: 400, y: 400 }));
+    await seedWorkspace(h, [first, second]);
+    await h.run({ type: "floatWindow", windowId: second });
+    expect(workspaceOf(await h.snapshot(), "1")?.floating).toEqual([second]);
+
+    // second is focused and floating ⇒ the toggle tiles it.
+    await h.run({ type: "focusWindow", windowId: second });
+    await h.run({ type: "floatWindow", toggle: true });
+    let snap = await h.snapshot();
+    expect(workspaceOf(snap, "1")?.floating).toEqual([]);
+    expect(sorted(workspaceOf(snap, "1")?.members ?? [])).toEqual(sorted([first, second]));
+
+    // Explicit target: the tiled window floats again.
+    await h.run({ type: "floatWindow", toggle: true, windowId: second });
+    snap = await h.snapshot();
+    expect(workspaceOf(snap, "1")?.floating).toEqual([second]);
+    expect(workspaceOf(snap, "1")?.members).toEqual([first]);
+  });
+
+  test("an unmanaged target is not a structured failure (same as float/tile)", async () => {
+    const h = await bootstrap();
+    const id = h.fake.addWindow(makeWindow({ x: 100, y: 100 }));
+    await seedWorkspace(h, [id]);
+    await h.run({ type: "unmanageWindow", windowId: id });
+    await h.run({ type: "floatWindow", toggle: true, windowId: id });
+    const snap = await h.snapshot();
+    expect(workspaceOf(snap, "1")?.members ?? []).toEqual([]);
+    expect(workspaceOf(snap, "1")?.floating ?? []).toEqual([]);
+  });
+});
+
+describe("window assignment", () => {
+  test("no-follow assignment to the current workspace preserves focus", async () => {
+    const h = await bootstrap();
+    const first = h.fake.addWindow(makeWindow({ x: 100, y: 100 }));
+    const second = h.fake.addWindow(makeWindow({ x: 400, y: 400 }));
+    await seedWorkspace(h, [first, second]);
+    await h.run({ type: "moveWindowToWorkspace", workspace: "1", follow: false });
+    expect((await h.snapshot()).focusedWindow).toBe(first);
+    expect(h.fake.focusedWindowId()).toBe(first);
+  });
+  test("workspace mode and display movement default to the focused workspace", async () => {
+    const h = await bootstrap();
+    const id = h.fake.addWindow(makeWindow({ x: 100, y: 100 }));
+    await seedWorkspace(h, [id]);
+    await h.run({ type: "setWorkspaceMode", mode: "floating" });
+    expect(workspaceOf(await h.snapshot(), "1")?.mode).toBe("floating");
+    await h.run({ type: "moveWorkspaceToDisplay", displayId: "display:sim-left" });
+    const snapshot = await h.snapshot();
+    expect(workspaceOf(snapshot, "1")?.visibleOnDisplay).toBe("display:sim-left");
+    expect(snapshot.focusedWorkspace).toBe("1");
+  });
+  test("explicit-ID assignment follows and focuses the selected nonfocused window", async () => {
+    const h = await bootstrap();
+    const first = h.fake.addWindow(makeWindow({ x: 100, y: 100 }));
+    const second = h.fake.addWindow(makeWindow({ x: 400, y: 400 }));
+    await seedWorkspace(h, [first, second]);
+    await h.run({ type: "moveWindowToWorkspace", windowId: second, workspace: "2" });
+    const snapshot = await h.snapshot();
+    expect(snapshot.focusedWorkspace).toBe("2");
+    expect(snapshot.focusedWindow).toBe(second);
+    expect(h.fake.focusedWindowId()).toBe(second);
+    expect(workspaceOf(snapshot, "1")?.members).toEqual([first]);
+  });
+  test("focused no-follow assignment keeps the source view and focuses a remaining window", async () => {
+    const h = await bootstrap();
+    const first = h.fake.addWindow(makeWindow({ x: 100, y: 100 }));
+    const second = h.fake.addWindow(makeWindow({ x: 400, y: 400 }));
+    await seedWorkspace(h, [first, second]);
+    await h.run({ type: "moveWindowToWorkspace", workspace: "2", follow: false });
+    const snapshot = await h.snapshot();
+    expect(snapshot.focusedWorkspace).toBe("1");
+    expect(snapshot.focusedWindow).toBe(second);
+    expect(h.fake.focusedWindowId()).toBe(second);
+    expect(workspaceOf(snapshot, "2")?.members).toEqual([first]);
+    expect(workspaceOf(snapshot, "2")?.visibleOnDisplay).toBeNull();
+  });
+  test("omitted geometry targets resolve to the focused window at execution", async () => {
+    const h = await bootstrap();
+    const id = h.fake.addWindow(makeWindow({ x: 100, y: 100 }));
+    await seedWorkspace(h, [id]);
+    await h.run({ type: "floatWindow" });
+    await h.run({ type: "resizeWindow", size: { width: 600, height: 400 } });
+    await h.run({ type: "moveWindow", point: { x: 80, y: 90 } });
+    expect((await h.snapshot()).windows.find((window) => window.id === id)?.frame).toEqual({
+      x: 80,
+      y: 90,
+      width: 600,
+      height: 400,
+    });
+  });
   test("focused observation updates lastFocusedMember; focus follows", async () => {
     const h = await bootstrap();
     const w1 = h.fake.addWindow(makeWindow({ x: 100, y: 100 }));
@@ -175,7 +271,7 @@ describe("moveFocusedWindowToWorkspace", () => {
     expect(ws1?.lastFocusedMember).toBe(w1);
     expect(h.fake.focusedWindowId()).toBe(w1);
 
-    await h.run({ type: "moveFocusedWindowToWorkspace", workspace: "scratch" });
+    await h.run({ type: "moveWindowToWorkspace", workspace: "scratch" });
     snap = await h.snapshot();
 
     const scratch = workspaceOf(snap, "scratch");
@@ -196,7 +292,7 @@ describe("moveFocusedWindowToWorkspace", () => {
     h.fake.focusWindowExternal(null);
     await h.run({ type: "reconcile" });
 
-    await h.run({ type: "moveFocusedWindowToWorkspace", workspace: "scratch" });
+    await h.run({ type: "moveWindowToWorkspace", workspace: "scratch" });
     const snap = await h.snapshot();
     expect(workspaceOf(snap, "scratch")?.members).toEqual([w2]);
     expect(workspaceOf(snap, "1")?.members).toEqual([w1]);
@@ -204,7 +300,7 @@ describe("moveFocusedWindowToWorkspace", () => {
 
   test("no focus and no live fallback member is a structured error", async () => {
     const h = await bootstrap();
-    const error = await h.failure({ type: "moveFocusedWindowToWorkspace", workspace: "x" });
+    const error = await h.failure({ type: "moveWindowToWorkspace", workspace: "x" });
     expect(error.code).toBe("window_not_found");
   });
 
@@ -212,7 +308,7 @@ describe("moveFocusedWindowToWorkspace", () => {
     const h = await bootstrap();
     h.fake.addWindow(makeWindow({ subrole: "AXDialog", x: 60, y: 60 }));
     await h.run({ type: "reconcile" });
-    const error = await h.failure({ type: "moveFocusedWindowToWorkspace", workspace: "x" });
+    const error = await h.failure({ type: "moveWindowToWorkspace", workspace: "x" });
     expect(error.code).toBe("window_not_manageable");
   });
 });
@@ -264,7 +360,7 @@ describe("moveFocusedWorkspaceToNextDisplay", () => {
     const h = await bootstrap();
     const docker = h.fake.addWindow(makeWindow({ x: 100, y: 100 }));
     await h.run({ type: "reconcile" });
-    await h.run({ type: "moveWindowToWorkspace", windowId: docker, workspace: "D" });
+    await h.run({ type: "moveWindowToWorkspace", windowId: docker, workspace: "D", follow: false });
     await h.run({
       type: "moveWorkspaceToDisplay",
       workspace: "D",
@@ -292,7 +388,12 @@ describe("moveFocusedWorkspaceToNextDisplay", () => {
 
     const terminal = h.fake.addWindow(makeWindow({ x: 200, y: 200 }));
     await h.run({ type: "reconcile" });
-    await h.run({ type: "moveWindowToWorkspace", windowId: terminal, workspace: "T" });
+    await h.run({
+      type: "moveWindowToWorkspace",
+      windowId: terminal,
+      workspace: "T",
+      follow: false,
+    });
     await h.run({
       type: "moveWorkspaceToDisplay",
       workspace: "T",
@@ -300,7 +401,7 @@ describe("moveFocusedWorkspaceToNextDisplay", () => {
     });
     h.fake.focusWindowExternal(terminal);
     await h.run({ type: "reconcile" });
-    await h.run({ type: "moveFocusedWindowToWorkspace", workspace: "D" });
+    await h.run({ type: "moveWindowToWorkspace", workspace: "D" });
 
     const moved = await h.snapshot();
     expect(moved.windows.find((window) => window.id === terminal)?.workspace).toBe("D");
@@ -439,7 +540,7 @@ describe("moveDirection", () => {
     await h.run({ type: "focusWindow", windowId: w2 });
     const w3 = h.fake.addWindow(makeWindow({ x: 1100, y: 700 }));
     await h.run({ type: "reconcile" });
-    await h.run({ type: "moveWindowToWorkspace", windowId: w3, workspace: "1" });
+    await h.run({ type: "moveWindowToWorkspace", windowId: w3, workspace: "1", follow: false });
     await h.run({ type: "reconcile" }); // inserts w3 beside w2 along its height
 
     const before = await h.snapshot();
@@ -863,7 +964,7 @@ describe("pause gating for hotkey commands", () => {
 
     expect((await h.failure({ type: "focusDirection", direction: "left" })).code).toBe("paused");
     expect((await h.failure({ type: "moveDirection", direction: "left" })).code).toBe("paused");
-    expect((await h.failure({ type: "moveFocusedWindowToWorkspace", workspace: "s" })).code).toBe(
+    expect((await h.failure({ type: "moveWindowToWorkspace", workspace: "s" })).code).toBe(
       "paused",
     );
     expect((await h.failure({ type: "moveFocusedWorkspaceToNextDisplay" })).code).toBe("paused");
@@ -968,7 +1069,7 @@ describe("transactional compound commands (review issue 1)", () => {
 
     // The reveal parks the vacated source member (w2) — arm it to fail.
     h.fake.swapBackingElement(w2);
-    const error = await h.failure({ type: "moveFocusedWindowToWorkspace", workspace: "scratch" });
+    const error = await h.failure({ type: "moveWindowToWorkspace", workspace: "scratch" });
     expect(["topology_unstable", "inventory_stale"]).toContain(error.code);
 
     const after = await h.snapshot();
@@ -1030,7 +1131,7 @@ describe("destination display preservation (review issue 2)", () => {
 
     h.fake.focusWindowExternal(w1);
     await h.run({ type: "reconcile" });
-    await h.run({ type: "moveFocusedWindowToWorkspace", workspace: "away" });
+    await h.run({ type: "moveWindowToWorkspace", workspace: "away" });
 
     snap = await h.snapshot();
     // Destination display PRESERVED — not yanked to the source's display.
@@ -1095,7 +1196,7 @@ describe("observed unmanageable focus blocks fallback (review issue 5)", () => {
     h.fake.focusWindowExternal(dialog);
     await h.run({ type: "reconcile" });
 
-    const error = await h.failure({ type: "moveFocusedWindowToWorkspace", workspace: "scratch" });
+    const error = await h.failure({ type: "moveWindowToWorkspace", workspace: "scratch" });
     expect(error.code).toBe("window_not_manageable");
     snap = await h.snapshot();
     expect(workspaceOf(snap, "scratch")).toBeUndefined(); // nothing moved
@@ -1217,7 +1318,7 @@ describe("committed/draft isolation (round 2 issue 1)", () => {
     // Park of the vacated member (w2) is the first platform effect — gate it.
     DEADLINE.deadlineMs = 4000;
     gate.arm((id, op) => id === w2 && op === "frame");
-    const pending = h.run({ type: "moveFocusedWindowToWorkspace", workspace: "scratch" });
+    const pending = h.run({ type: "moveWindowToWorkspace", workspace: "scratch" });
     await new Promise((r) => setTimeout(r, 25));
 
     const midSnap = await h.snapshot();
@@ -1578,7 +1679,12 @@ describe("focusWorkspace physically focuses its destination", () => {
     });
     const destination = h.fake.addWindow(makeWindow({ x: -1400, y: 100 }));
     await h.run({ type: "reconcile" });
-    await h.run({ type: "moveWindowToWorkspace", windowId: destination, workspace: "away" });
+    await h.run({
+      type: "moveWindowToWorkspace",
+      windowId: destination,
+      workspace: "away",
+      follow: false,
+    });
     h.fake.focusWindowExternal(primary);
     await h.run({ type: "reconcile" });
 
@@ -1598,7 +1704,12 @@ describe("focusWorkspace physically focuses its destination", () => {
     const primary = h.fake.addWindow(makeWindow({ x: 100, y: 100 }));
     const destination = h.fake.addWindow(makeWindow({ x: 500, y: 100 }));
     await seedWorkspace(h, [primary, destination]);
-    await h.run({ type: "moveWindowToWorkspace", windowId: destination, workspace: "away" });
+    await h.run({
+      type: "moveWindowToWorkspace",
+      windowId: destination,
+      workspace: "away",
+      follow: false,
+    });
     await h.run({ type: "focusWorkspace", name: "1" });
     h.fake.focusWindowExternal(primary);
     await h.run({ type: "reconcile" });
@@ -1621,8 +1732,8 @@ describe("multi-display focus isolation", () => {
     const m = h.fake.addWindow(makeWindow({ x: 100, y: 100 }));
     const one = h.fake.addWindow(makeWindow({ x: 500, y: 100 }));
     await seedWorkspace(h, [t, m, one]);
-    await h.run({ type: "moveWindowToWorkspace", windowId: t, workspace: "T" });
-    await h.run({ type: "moveWindowToWorkspace", windowId: m, workspace: "M" });
+    await h.run({ type: "moveWindowToWorkspace", windowId: t, workspace: "T", follow: false });
+    await h.run({ type: "moveWindowToWorkspace", windowId: m, workspace: "M", follow: false });
     await h.run({ type: "moveWorkspaceToDisplay", workspace: "T", displayId: "display:sim-left" });
     await h.run({ type: "focusWorkspace", name: "M" });
 
@@ -1650,6 +1761,79 @@ describe("multi-display focus isolation", () => {
   });
 });
 
+describe("focusing an empty workspace (issue #5)", () => {
+  const EMPTY_WS_CONFIG: ConfigSource = {
+    load: () => Effect.succeed({ defaults: {}, workspaces: [{ name: "empty" }] }),
+    changes: () => Stream.empty,
+  };
+
+  test("retires the previous focus intent and leaves the parked window parked", async () => {
+    const h = await bootstrap(
+      [{ id: "display:solo", primary: true }],
+      undefined,
+      undefined,
+      false,
+      EMPTY_WS_CONFIG,
+    );
+    const w1 = h.fake.addWindow(makeWindow({ x: 100, y: 100 }));
+    await seedWorkspace(h, [w1]);
+    // Authoritative focus of w1, as an external activation (cmd+tab) does.
+    h.fake.focusWindowExternal(w1);
+    h.fake.emitFocusEvent(w1);
+    await new Promise((r) => setTimeout(r, 20));
+    expect((await h.snapshot()).focusedWindow).toBe(w1);
+
+    await h.run({ type: "focusWorkspace", name: "empty" });
+
+    const snap = await h.snapshot();
+    expect(snap.focusedWorkspace).toBe("empty");
+    // The OS keeps w1 as its key window (nothing else took focus), but ws1
+    // must stay parked: a stale intent re-revealing it is the flicker bug.
+    expect(workspaceOf(snap, "1")?.visibleOnDisplay).toBeNull();
+
+    const parkedFrame = h.fake.frameOf(w1);
+    expect(parkedFrame).not.toBeNull();
+    // Reconcile passes must not fight the park: zero writes to the parked
+    // window, and its frame never leaves the parking spot.
+    const writesAfterPark = h.fake.writes().length;
+    for (let i = 0; i < 3; i += 1) {
+      await h.run({ type: "reconcile" });
+      const revealWrites = h.fake
+        .writes()
+        .slice(writesAfterPark)
+        .filter((write) => write.windowId === w1);
+      expect(revealWrites).toEqual([]);
+      expect(h.fake.frameOf(w1)).toEqual(parkedFrame);
+    }
+    expect(workspaceOf(await h.snapshot(), "1")?.visibleOnDisplay).toBeNull();
+    expect((await h.snapshot()).focusedWorkspace).toBe("empty");
+  });
+
+  test("cmd+tab to the parked window still reveals its workspace afterwards", async () => {
+    const h = await bootstrap(
+      [{ id: "display:solo", primary: true }],
+      undefined,
+      undefined,
+      false,
+      EMPTY_WS_CONFIG,
+    );
+    const w1 = h.fake.addWindow(makeWindow({ x: 100, y: 100 }));
+    await seedWorkspace(h, [w1]);
+    h.fake.focusWindowExternal(w1);
+    await h.run({ type: "reconcile" });
+    await h.run({ type: "focusWorkspace", name: "empty" });
+    expect(workspaceOf(await h.snapshot(), "1")?.visibleOnDisplay).toBeNull();
+
+    // Genuine external activation: the platform focuses the parked window.
+    h.fake.focusWindowExternal(w1);
+    h.fake.emitFocusEvent(w1);
+    await new Promise((r) => setTimeout(r, 40));
+    const snap = await h.snapshot();
+    expect(snap.focusedWorkspace).toBe("1");
+    expect(snap.focusedWindow).toBe(w1);
+  });
+});
+
 describe("displaced workspace rollback on multi-display moves (round 3 issue 2)", () => {
   test("populated displaced workspace fully rolls back with original park display", async () => {
     const h = await bootstrap();
@@ -1664,7 +1848,7 @@ describe("displaced workspace rollback on multi-display moves (round 3 issue 2)"
     });
     const wU = h.fake.addWindow(makeWindow({ x: -1400, y: 100 }));
     await h.run({ type: "reconcile" });
-    await h.run({ type: "moveWindowToWorkspace", windowId: wU, workspace: "away" });
+    await h.run({ type: "moveWindowToWorkspace", windowId: wU, workspace: "away", follow: false });
     await h.run({ type: "reconcile" });
     let snap = await h.snapshot();
     expect(workspaceOf(snap, "away")?.visibleOnDisplay).toBe("display:sim-left");
@@ -1857,6 +2041,445 @@ describe("named retile of unknown workspace (round 3 issue 7)", () => {
     const error = await h.failure({ type: "retile", workspace: "nope" });
     expect(error.code).toBe("workspace_not_found");
     expect((await h.snapshot()).epoch).toBe(epochBefore);
+  });
+});
+
+describe("focused-window-first external reveal", () => {
+  const parkedWorkspace = async (
+    wrap?: (inner: PlatformAdapter, refs: EngineRefs) => PlatformAdapter,
+  ) => {
+    const h = await bootstrap(undefined, wrap);
+    const old = h.fake.addWindow(makeWindow({ x: 100, y: 100 }));
+    const peer = h.fake.addWindow(makeWindow({ x: 500, y: 100 }));
+    const selected = h.fake.addWindow(makeWindow({ x: 900, y: 100 }));
+    await seedWorkspace(h, [old, peer, selected]);
+    await h.run({ type: "moveWindowToWorkspace", windowId: peer, workspace: "B", follow: false });
+    await h.run({
+      type: "moveWindowToWorkspace",
+      windowId: selected,
+      workspace: "B",
+      follow: false,
+    });
+    await h.run({ type: "focusWorkspace", name: "B" });
+    const target = h.fake.frameOf(selected);
+    await h.run({ type: "focusWorkspace", name: "1" });
+    return { h, old, peer, selected, target };
+  };
+
+  test("selected window reaches its tile before blocked old-workspace parking or peer reveal", async () => {
+    const gate = makeGate();
+    DEADLINE.deadlineMs = 4000;
+    try {
+      const { h, old, peer, selected, target } = await parkedWorkspace(gate.wrapper);
+      const peerParked = h.fake.frameOf(peer);
+      const writesBefore = h.fake.writes().length;
+      gate.arm((id, op) => id === old && op === "frame");
+      h.fake.focusWindowExternal(selected);
+      const pending = h.run({ type: "reconcile" });
+      await waitFor(() => gate.isSuspended());
+      expect(h.fake.frameOf(selected)).toEqual(target);
+      expect(h.fake.frameOf(peer)).toEqual(peerParked);
+      expect(h.fake.writes().slice(writesBefore)[0]).toMatchObject({
+        windowId: selected,
+        op: "position",
+      });
+      gate.resume();
+      await pending;
+      expect((await h.snapshot()).focusedWorkspace).toBe("B");
+      expect(h.fake.frameOf(peer)).not.toEqual(peerParked);
+    } finally {
+      gate.resume();
+      DEADLINE.deadlineMs = 3;
+    }
+  });
+
+  test("known focused window is revealed before a blocked full inventory refresh", async () => {
+    let blockInventory = false;
+    const resumers: Array<() => void> = [];
+    DEADLINE.deadlineMs = 4000;
+    try {
+      const { h, selected, target } = await parkedWorkspace((inner) => ({
+        ...inner,
+        getWindows: () =>
+          blockInventory
+            ? Effect.async<
+                ReadonlyArray<import("../src/schema.ts").WindowObservation>,
+                PlatformError
+              >((resume) => {
+                resumers.push(() => resume(inner.getWindows()));
+              })
+            : inner.getWindows(),
+      }));
+      blockInventory = true;
+      h.fake.focusWindowExternal(selected);
+      const pending = h.run({ type: "reconcile" });
+      await waitFor(() => resumers.length > 0);
+      expect(h.fake.frameOf(selected)).toEqual(target);
+      blockInventory = false;
+      for (const resume of resumers.splice(0)) resume();
+      await pending;
+      expect((await h.snapshot()).focusedWorkspace).toBe("B");
+    } finally {
+      blockInventory = false;
+      for (const resume of resumers.splice(0)) resume();
+      DEADLINE.deadlineMs = 3;
+    }
+  });
+
+  test("a newer user focus supersedes the preview before old-workspace parking", async () => {
+    const gate = makeGate();
+    DEADLINE.deadlineMs = 4000;
+    try {
+      const { h, old, selected } = await parkedWorkspace(gate.wrapper);
+      const writesBefore = h.fake.writes().length;
+      gate.arm((id, op) => id === selected && op === "position");
+      h.fake.focusWindowExternal(selected);
+      const pending = h.run({ type: "reconcile" });
+      await waitFor(() => gate.isSuspended());
+      h.fake.focusWindowExternal(old);
+      await waitFor(() => h.engine.gateState().rerunQueued === true);
+      gate.resume();
+      await pending;
+      await h.run({ type: "reconcile" });
+      const snapshot = await h.snapshot();
+      expect(snapshot.focusedWindow).toBe(old);
+      expect(snapshot.focusedWorkspace).toBe("1");
+      expect(
+        h.fake
+          .writes()
+          .slice(writesBefore)
+          .filter((write) => write.windowId === old),
+      ).toEqual([]);
+    } finally {
+      gate.resume();
+      DEADLINE.deadlineMs = 3;
+    }
+  });
+
+  test("focused preview leaves the other display and its windows untouched", async () => {
+    DEADLINE.deadlineMs = 4000;
+    try {
+      const { h, selected } = await parkedWorkspace();
+      const unrelated = h.fake.addWindow(makeWindow({ x: 400, y: 400 }));
+      await h.run({ type: "reconcile" });
+      await h.run({
+        type: "moveWindowToWorkspace",
+        windowId: unrelated,
+        workspace: "S",
+        follow: false,
+      });
+      await h.run({
+        type: "moveWorkspaceToDisplay",
+        workspace: "S",
+        displayId: "display:sim-left",
+      });
+      const frameBefore = h.fake.frameOf(unrelated);
+      const writesBefore = h.fake.writes().length;
+      h.fake.focusWindowExternal(selected);
+      await h.run({ type: "reconcile" });
+      expect(h.fake.frameOf(unrelated)).toEqual(frameBefore);
+      expect(workspaceOf(await h.snapshot(), "S")?.visibleOnDisplay).toBe("display:sim-left");
+      expect(
+        h.fake
+          .writes()
+          .slice(writesBefore)
+          .filter((write) => write.windowId === unrelated),
+      ).toEqual([]);
+    } finally {
+      DEADLINE.deadlineMs = 3;
+    }
+  });
+
+  test("stale focused-window identity aborts before parking old windows or retrying writes", async () => {
+    let rejectId: WindowId | null = null;
+    DEADLINE.deadlineMs = 4000;
+    try {
+      const { h, old, selected } = await parkedWorkspace((inner) => ({
+        ...inner,
+        setWindowPosition: (id, point, expected) =>
+          id === rejectId
+            ? Effect.fail(new PlatformError({ code: "stale", detail: "focused window replaced" }))
+            : inner.setWindowPosition(id, point, expected),
+      }));
+      const oldFrame = h.fake.frameOf(old);
+      const parked = h.fake.frameOf(selected);
+      const writesBefore = h.fake.writes().length;
+      rejectId = selected;
+      h.fake.focusWindowExternal(selected);
+      const error = await h.failure({ type: "reconcile" });
+      expect(error.code).toBe("inventory_stale");
+      expect(h.fake.frameOf(old)).toEqual(oldFrame);
+      expect(h.fake.frameOf(selected)).toEqual(parked);
+      expect(h.fake.writes().slice(writesBefore)).toEqual([]);
+    } finally {
+      DEADLINE.deadlineMs = 3;
+    }
+  });
+});
+
+describe("read-only live window observation", () => {
+  test("PID observation reads an omitted application while paused without selecting the focused window", async () => {
+    const reads: number[] = [];
+    const diagnostics = makeWindowDiagnostics(null, 65900);
+    const h = await bootstrap(undefined, (inner) => ({
+      ...inner,
+      inspectApplication: (pid) =>
+        Effect.sync(() => {
+          reads.push(pid);
+          return { window: null, diagnostics };
+        }),
+    }));
+    const id = h.fake.addWindow(makeWindow({ x: 100, y: 100 }));
+    await seedWorkspace(h, [id]);
+    await h.run({ type: "pause" });
+    const before = await h.snapshot();
+    const writes = h.fake.writes().length;
+    expect(await h.run({ type: "getWindow", pid: 65900 })).toMatchObject({
+      type: "window",
+      window: null,
+      cachedWindow: null,
+      diagnostics,
+    });
+    expect(reads).toEqual([65900]);
+    expect(await h.snapshot()).toEqual(before);
+    expect(h.fake.writes().length).toBe(writes);
+  });
+
+  test("PID observation rejects a native result for a different process", async () => {
+    const h = await bootstrap(undefined, (inner) => ({
+      ...inner,
+      inspectApplication: () =>
+        Effect.succeed({ window: null, diagnostics: makeWindowDiagnostics(null, 7) }),
+    }));
+    expect((await h.failure({ type: "getWindow", pid: 65900 })).code).toBe("inventory_stale");
+  });
+
+  test("PID observation reports unsupported adapters rather than inspecting another window", async () => {
+    const h = await bootstrap();
+    expect((await h.failure({ type: "getWindow", pid: 65900 })).code).toBe("invalid_request");
+  });
+
+  test("returns privileged diagnostics and live facts without changing cached state, geometry, or focus", async () => {
+    const h = await bootstrap(undefined, (inner) => ({
+      ...inner,
+      inspectWindow: (id) =>
+        Effect.map(inner.getWindow(id), (window) => ({
+          window,
+          diagnostics: makeWindowDiagnostics(id, window?.pid ?? 42),
+        })),
+    }));
+    const id = h.fake.addWindow(makeWindow({ x: 100, y: 100 }));
+    await seedWorkspace(h, [id]);
+    const before = await h.snapshot();
+    const cached = h.fake.frameOf(id)!;
+    await h.run({ type: "pause" });
+    h.fake.nudgeSilent(id, { x: cached.x + 37 });
+    const writesBefore = h.fake.writes().length;
+    const result = await h.run({ type: "getWindow", windowId: id });
+    if (result.type !== "window") throw new Error("expected window inspection");
+    expect(result.window?.frame.x).toBe(cached.x + 37);
+    expect(result.cachedWindow?.frame).toEqual(cached);
+    expect(result.diagnostics?.target.registered).toBe(false);
+    expect(result.diagnostics?.queries[1]).toMatchObject({ errorCode: -25204, value: null });
+    expect(h.fake.writes().length).toBe(writesBefore);
+    const after = await h.snapshot();
+    expect(after.windows.find((window) => window.id === id)?.frame).toEqual(cached);
+    expect(after.focusedWindow).toBe(before.focusedWindow);
+    expect(after.focusedWorkspace).toBe(before.focusedWorkspace);
+  });
+
+  test("a vanished live window remains explicit null instead of reusing its cached observation", async () => {
+    let vanished = false;
+    const h = await bootstrap(undefined, (inner) => ({
+      ...inner,
+      inspectWindow: (id) =>
+        vanished
+          ? Effect.succeed({
+              window: null,
+              diagnostics: { ...makeWindowDiagnostics(id), resolutionError: "not_found" },
+            })
+          : Effect.map(inner.getWindow(id), (window) => ({ window })),
+    }));
+    const id = h.fake.addWindow(makeWindow({ x: 100, y: 100 }));
+    await seedWorkspace(h, [id]);
+    vanished = true;
+    const result = await h.run({ type: "getWindow", windowId: id });
+    if (result.type !== "window") throw new Error("expected window inspection");
+    expect(result.window).toBeNull();
+    expect(result.cachedWindow?.id).toBe(id);
+    expect(result.diagnostics?.resolutionError).toBe("not_found");
+  });
+});
+
+describe("globally authoritative window focus", () => {
+  test("an idempotent focus command cannot swallow a later manual return to that window", async () => {
+    const h = await bootstrap();
+    const first = h.fake.addWindow(makeWindow({ x: 100, y: 100 }));
+    const second = h.fake.addWindow(makeWindow({ x: 900, y: 100 }));
+    await seedWorkspace(h, [first, second]);
+    await h.run({ type: "moveWindowToWorkspace", windowId: second, workspace: "B", follow: false });
+    await h.run({ type: "focusWindow", windowId: first });
+    await h.run({ type: "focusWindow", windowId: second });
+    h.fake.focusWindowExternal(first);
+    await h.run({ type: "reconcile" });
+    const snapshot = await h.snapshot();
+    expect(snapshot.focusedWindow).toBe(first);
+    expect(snapshot.focusedWorkspace).toBe("1");
+    expect(workspaceOf(snapshot, "1")?.visibleOnDisplay).toBe("display:sim-primary");
+  });
+
+  test("external focus arriving before admission selects the window's configured workspace", async () => {
+    const h = await bootstrap(undefined, undefined, undefined, false, {
+      load: () =>
+        Effect.succeed({
+          workspaces: [{ name: "B", assign: [{ bundleId: "app.zen-browser.zen" }] }],
+        }),
+      changes: () => Stream.empty,
+    });
+    const first = h.fake.addWindow(makeWindow({ x: 100, y: 100 }));
+    await seedWorkspace(h, [first]);
+    const zen = h.fake.addWindow(makeWindow({ bundleId: "app.zen-browser.zen", x: 900, y: 100 }));
+    h.fake.focusWindowExternal(zen);
+    await h.run({ type: "reconcile" });
+    const snapshot = await h.snapshot();
+    expect(snapshot.focusedWindow).toBe(zen);
+    expect(snapshot.focusedWorkspace).toBe("B");
+    expect(workspaceOf(snapshot, "B")?.members).toEqual([zen]);
+    expect(workspaceOf(snapshot, "B")?.visibleOnDisplay).toBe("display:sim-primary");
+  });
+
+  test.each([
+    { focused: false, active: true },
+    { focused: true, active: false },
+  ])(
+    "app-local focus/main flags are insufficient ($focused, $active)",
+    async ({ focused, active }) => {
+      const h = await bootstrap(undefined, (inner) => ({
+        ...inner,
+        focusWindow: (id) =>
+          Effect.map(inner.getWindow(id), (window) => ({
+            frontmostPid: active ? window!.pid : -1,
+            focused,
+            main: true,
+          })),
+      }));
+      const first = h.fake.addWindow(makeWindow({ x: 100, y: 100 }));
+      const second = h.fake.addWindow(makeWindow({ x: 900, y: 100 }));
+      await seedWorkspace(h, [first, second]);
+      const error = await h.failure({ type: "focusDirection", direction: "right" });
+      expect(error.code).toBe("window_not_controllable");
+      expect((await h.snapshot()).focusedWindow).toBe(first);
+      expect(h.fake.focusedWindowId()).toBe(first);
+    },
+  );
+
+  test.each(["workspace", "window"] as const)(
+    "inactive app flags cannot redirect %s focus then assignment",
+    async (focus) => {
+      let inactiveId: WindowId | null = null;
+      const h = await bootstrap(
+        undefined,
+        (inner) => ({
+          ...inner,
+          getWindows: () =>
+            Effect.map(inner.getWindows(), (windows) =>
+              inactiveId === null
+                ? windows
+                : windows.map((window) => ({
+                    ...window,
+                    focused: window.id === inactiveId,
+                  })),
+            ),
+        }),
+        undefined,
+        true,
+      );
+      const zen = h.fake.addWindow(makeWindow({ appName: "Zen", x: 100, y: 100 }));
+      const bambu = h.fake.addWindow(makeWindow({ appName: "Bambu Studio", x: 900, y: 100 }));
+      const terminal = h.fake.addWindow(makeWindow({ appName: "Ghostty", x: 400, y: 400 }));
+      await seedWorkspace(h, [zen, bambu, terminal]);
+      await h.run({ type: "moveWindowToWorkspace", windowId: zen, workspace: "B", follow: false });
+      await h.run({
+        type: "moveWindowToWorkspace",
+        windowId: bambu,
+        workspace: "3",
+        follow: false,
+      });
+      // The polluted report must CHANGE from the last observed ID; otherwise
+      // the old change-detection guard could accidentally make this test pass.
+      h.fake.focusWindowExternal(terminal);
+      await h.run({ type: "reconcile" });
+      expect((await h.snapshot()).focusedWindow).toBe(terminal);
+      h.fake.setDeferFocus(true);
+      await h.run(
+        focus === "workspace"
+          ? { type: "focusWorkspace", name: "B" }
+          : { type: "focusWindow", windowId: zen },
+      );
+      inactiveId = bambu;
+      await h.run({ type: "reconcile" });
+      expect((await h.snapshot()).focusedWindow).toBe(zen);
+      await h.run({ type: "moveWindowToWorkspace", workspace: "T" });
+      const snapshot = await h.snapshot();
+      expect(workspaceOf(snapshot, "T")?.members).toContain(zen);
+      expect(workspaceOf(snapshot, "3")?.members).toEqual([bambu]);
+      expect(h.fake.focusedWindowId()).toBe(zen);
+    },
+  );
+
+  test("explicit focus reveals a parked workspace and selects the requested member", async () => {
+    const h = await bootstrap();
+    const first = h.fake.addWindow(makeWindow({ x: 100, y: 100 }));
+    const selected = h.fake.addWindow(makeWindow({ x: 900, y: 100 }));
+    await seedWorkspace(h, [first, selected]);
+    await h.run({ type: "focusWorkspace", name: "away" });
+    expect(workspaceOf(await h.snapshot(), "1")?.visibleOnDisplay).toBeNull();
+    await h.run({ type: "focusWindow", windowId: selected });
+    const snapshot = await h.snapshot();
+    expect(snapshot.focusedWorkspace).toBe("1");
+    expect(snapshot.focusedWindow).toBe(selected);
+    expect(workspaceOf(snapshot, "1")?.visibleOnDisplay).toBe("display:sim-primary");
+    expect(workspaceOf(snapshot, "1")?.lastFocusedMember).toBe(selected);
+    expect(h.fake.focusedWindowId()).toBe(selected);
+    expect(h.fake.frameOf(selected)?.x).toBeGreaterThanOrEqual(0);
+  });
+
+  test("external focus reveals the containing workspace and navigation uses its members", async () => {
+    const h = await bootstrap();
+    const left = h.fake.addWindow(makeWindow({ x: 100, y: 100 }));
+    const right = h.fake.addWindow(makeWindow({ x: 900, y: 100 }));
+    await seedWorkspace(h, [left, right]);
+    await h.run({ type: "focusWorkspace", name: "away" });
+    h.fake.focusWindowExternal(left);
+    await h.run({ type: "reconcile" });
+    const snapshot = await h.snapshot();
+    expect(snapshot.focusedWorkspace).toBe("1");
+    expect(snapshot.focusedWindow).toBe(left);
+    expect(workspaceOf(snapshot, "1")?.visibleOnDisplay).toBe("display:sim-primary");
+    await h.run({ type: "focusDirection", direction: "right" });
+    expect(h.fake.focusedWindowId()).toBe(right);
+  });
+
+  test("external focus on another visible display selects its workspace without relocating it", async () => {
+    const h = await bootstrap();
+    const primary = h.fake.addWindow(makeWindow({ x: 100, y: 100 }));
+    const secondary = h.fake.addWindow(makeWindow({ x: 900, y: 100 }));
+    await seedWorkspace(h, [primary, secondary]);
+    await h.run({
+      type: "moveWindowToWorkspace",
+      windowId: secondary,
+      workspace: "B",
+      follow: false,
+    });
+    await h.run({ type: "moveWorkspaceToDisplay", workspace: "B", displayId: "display:sim-left" });
+    await h.run({ type: "focusWindow", windowId: primary });
+    h.fake.focusWindowExternal(secondary);
+    await h.run({ type: "reconcile" });
+    const snapshot = await h.snapshot();
+    expect(snapshot.focusedWorkspace).toBe("B");
+    expect(snapshot.focusedWindow).toBe(secondary);
+    expect(workspaceOf(snapshot, "B")?.visibleOnDisplay).toBe("display:sim-left");
+    expect(workspaceOf(snapshot, "1")?.visibleOnDisplay).toBe("display:sim-primary");
   });
 });
 
@@ -2090,7 +2713,7 @@ describe("pending focus signal lifecycle batching", () => {
     const docker = h.fake.addWindow(makeWindow({ x: 100, y: 100 }));
     const primary = h.fake.addWindow(makeWindow({ x: 900, y: 100 }));
     await h.run({ type: "reconcile" });
-    await h.run({ type: "moveWindowToWorkspace", windowId: docker, workspace: "D" });
+    await h.run({ type: "moveWindowToWorkspace", windowId: docker, workspace: "D", follow: false });
     await h.run({
       type: "moveWorkspaceToDisplay",
       workspace: "D",

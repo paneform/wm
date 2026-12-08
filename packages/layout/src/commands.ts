@@ -1,7 +1,14 @@
 import { Effect, Schema } from "effect";
+import { WindowDiagnostics, type WindowInspection } from "./window-inspection.js";
 import type { Clock } from "./platform.js";
 import { Direction } from "./direction.js";
-import { Capabilities, DisplayObservation, Frame, WindowObservation } from "./schema.js";
+import {
+  Capabilities,
+  DisplayObservation,
+  Frame,
+  WindowIdentity,
+  WindowObservation,
+} from "./schema.js";
 import { EMPTY_TREE_LEAF } from "./constants.js";
 import type { BspNode } from "./world.js";
 import { tiledMembers } from "./layout/bsp.js";
@@ -11,8 +18,8 @@ import { classify, type WorkspaceMode, type World } from "./world.js";
 // Command execution layer — docs/rewrite/engine-guide.md §Command execution
 // layer + docs/rewrite/domain-schema.md §Wire protocol messages.
 // CLI, WebSocket server and renderer ALL call this same layer.
-// Queries return last committed state plus pending metadata — queries NEVER
-// wait on platform I/O.
+// State/list queries return committed state. Explicit window observation may
+// perform read-only platform I/O for privileged live diagnostics.
 
 // ---------------------------------------------------------------------------
 // Error codes (closed union per domain-schema.md)
@@ -28,6 +35,7 @@ export const CommandErrorCode = Schema.Literal(
   "geometry_rejected",
   "geometry_verification_failed",
   "topology_unstable",
+  "unresponsive",
   "paused",
   "queue_full",
   "timeout",
@@ -53,46 +61,62 @@ const SizeStruct = Schema.Struct({ width: Schema.Number, height: Schema.Number }
 export const Command = Schema.Union(
   Schema.Struct({ type: Schema.Literal("getState") }),
   Schema.Struct({ type: Schema.Literal("getWindows") }),
-  Schema.Struct({ type: Schema.Literal("getWindow"), windowId: Schema.String }),
+  Schema.Struct({
+    type: Schema.Literal("getWindow"),
+    windowId: Schema.optional(Schema.String),
+    pid: Schema.optional(Schema.Int.pipe(Schema.between(1, 2147483647))),
+  }).pipe(
+    Schema.filter((command) => command.pid === undefined || command.windowId === undefined, {
+      message: () => "observe accepts either a window ID or a PID, not both",
+    }),
+  ),
   Schema.Struct({ type: Schema.Literal("getDisplays") }),
   Schema.Struct({ type: Schema.Literal("getWorkspaces") }),
   Schema.Struct({ type: Schema.Literal("getTransaction"), id: Schema.String }),
   Schema.Struct({ type: Schema.Literal("probeWindowLimits"), windowId: Schema.String }),
-  Schema.Struct({ type: Schema.Literal("focusWindow"), windowId: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("focusWindow"), windowId: Schema.optional(Schema.String) }),
   Schema.Struct({
     type: Schema.Literal("setWindowFrame"),
-    windowId: Schema.String,
+    windowId: Schema.optional(Schema.String),
     frame: Frame,
     tolerance: Schema.optional(Schema.Number),
   }),
   Schema.Struct({
     type: Schema.Literal("moveWindow"),
-    windowId: Schema.String,
+    windowId: Schema.optional(Schema.String),
     point: PointStruct,
   }),
   Schema.Struct({
     type: Schema.Literal("resizeWindow"),
-    windowId: Schema.String,
+    windowId: Schema.optional(Schema.String),
     size: SizeStruct,
   }),
-  Schema.Struct({ type: Schema.Literal("floatWindow"), windowId: Schema.String }),
-  Schema.Struct({ type: Schema.Literal("tileWindow"), windowId: Schema.String }),
-  Schema.Struct({ type: Schema.Literal("manageWindow"), windowId: Schema.String }),
-  Schema.Struct({ type: Schema.Literal("unmanageWindow"), windowId: Schema.String }),
+  Schema.Struct({
+    type: Schema.Literal("floatWindow"),
+    windowId: Schema.optional(Schema.String),
+    toggle: Schema.optional(Schema.Boolean),
+  }),
+  Schema.Struct({ type: Schema.Literal("tileWindow"), windowId: Schema.optional(Schema.String) }),
+  Schema.Struct({ type: Schema.Literal("manageWindow"), windowId: Schema.optional(Schema.String) }),
+  Schema.Struct({
+    type: Schema.Literal("unmanageWindow"),
+    windowId: Schema.optional(Schema.String),
+  }),
   Schema.Struct({ type: Schema.Literal("focusWorkspace"), name: Schema.String }),
   Schema.Struct({
     type: Schema.Literal("moveWindowToWorkspace"),
-    windowId: Schema.String,
+    windowId: Schema.optional(Schema.String),
     workspace: Schema.String,
+    follow: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({
     type: Schema.Literal("moveWorkspaceToDisplay"),
-    workspace: Schema.String,
+    workspace: Schema.optional(Schema.String),
     displayId: Schema.String,
   }),
   Schema.Struct({
     type: Schema.Literal("setWorkspaceMode"),
-    workspace: Schema.String,
+    workspace: Schema.optional(Schema.String),
     mode: WorkspaceModeSchema,
   }),
   Schema.Struct({ type: Schema.Literal("retile"), workspace: Schema.optional(Schema.String) }),
@@ -102,10 +126,6 @@ export const Command = Schema.Union(
   // skhd hotkey parity (bean wm-pmys): focused/focused-relative mutations the
   // engine resolves against committed observations — the CLI only maps syntax.
   Schema.Struct({ type: Schema.Literal("togglePause") }),
-  Schema.Struct({
-    type: Schema.Literal("moveFocusedWindowToWorkspace"),
-    workspace: Schema.String,
-  }),
   Schema.Struct({ type: Schema.Literal("moveFocusedWorkspaceToNextDisplay") }),
   Schema.Struct({ type: Schema.Literal("focusDirection"), direction: Direction }),
   Schema.Struct({ type: Schema.Literal("moveDirection"), direction: Direction }),
@@ -124,11 +144,16 @@ export type Command = typeof Command.Type;
 /** Idempotent intents safe to coalesce while pending share a receipt.
  * State-relative commands (togglePause, *Focused*, *Direction) are NEVER
  * coalescable: each press re-resolves the current focus/state, so collapsing
- * two pending presses would drop a toggle or a cycle step. */
+ * two pending presses would drop a toggle or a cycle step. floatWindow with
+ * `toggle` is state-relative the same way; keep it out of this switch. */
 export function coalesceKeyFor(command: Command): string | undefined {
   switch (command.type) {
+    case "floatWindow":
+      // Plain float is idempotent, but `toggle: true` shares the type and is
+      // state-relative — coalescing two pending toggles would drop a press.
+      return undefined;
     case "focusWindow":
-      return `focus:${command.windowId}`;
+      return command.windowId === undefined ? undefined : `focus:${command.windowId}`;
     case "focusWorkspace":
       return `focusWs:${command.name}`;
     case "pause":
@@ -141,9 +166,11 @@ export function coalesceKeyFor(command: Command): string | undefined {
   }
 }
 
-/** Only commands that can leave paused mode may execute while paused. */
+/** Explicit read-only observation remains available during a paused investigation. */
 export function isAllowedWhenPaused(command: Command): boolean {
-  return command.type === "resume" || command.type === "togglePause";
+  return (
+    command.type === "getWindow" || command.type === "resume" || command.type === "togglePause"
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -151,11 +178,10 @@ export function isAllowedWhenPaused(command: Command): boolean {
 // ---------------------------------------------------------------------------
 
 export const ManagedWindowSnapshot = Schema.Struct({
-  id: Schema.String,
+  ...WindowIdentity.fields,
   pid: Schema.Number,
   bundleId: Schema.optional(Schema.String),
   executablePath: Schema.optional(Schema.String),
-  title: Schema.optional(Schema.String),
   classification: Schema.String,
   managed: Schema.Boolean,
   workspace: Schema.NullOr(Schema.String),
@@ -172,6 +198,7 @@ interface ManagedWindowSnapshotBuilder {
   bundleId?: string;
   executablePath?: string;
   title?: string;
+  appName?: string;
   classification: string;
   managed: boolean;
   workspace: string | null;
@@ -223,6 +250,7 @@ export const WorkspaceSnapshot = Schema.Struct({
   pinnedDisplayOverride: Schema.NullOr(Schema.String),
   /** Most recently focused member; omitted when unknown (null). */
   lastFocusedMember: Schema.optional(Schema.NullOr(Schema.String)),
+  windows: Schema.optional(Schema.Array(WindowIdentity)),
 });
 export interface WorkspaceSnapshot extends Schema.Schema.Type<typeof WorkspaceSnapshot> {}
 
@@ -236,6 +264,7 @@ interface WorkspaceSnapshotBuilder {
   preferredDisplay: string | null;
   pinnedDisplayOverride: string | null;
   lastFocusedMember?: string | null;
+  windows?: readonly WindowIdentity[];
 }
 
 export const PendingTransactionSnapshot = Schema.Struct({
@@ -264,12 +293,25 @@ export const StateSnapshot = Schema.Struct({
 });
 export interface StateSnapshot extends Schema.Schema.Type<typeof StateSnapshot> {}
 
+export const WindowListing = Schema.Struct({
+  ...WindowObservation.fields,
+  workspace: Schema.optional(Schema.NullOr(Schema.String)),
+});
+export interface WindowListing extends Schema.Schema.Type<typeof WindowListing> {}
+
 export const CommandResult = Schema.Union(
   Schema.Struct({ type: Schema.Literal("state"), snapshot: StateSnapshot }),
-  Schema.Struct({ type: Schema.Literal("windows"), windows: Schema.Array(WindowObservation) }),
+  Schema.Struct({
+    type: Schema.Literal("windows"),
+    windows: Schema.Array(WindowListing),
+    currentWorkspace: Schema.optional(Schema.NullOr(Schema.String)),
+  }),
   Schema.Struct({
     type: Schema.Literal("window"),
-    window: Schema.NullOr(WindowObservation),
+    window: Schema.NullOr(WindowListing),
+    diagnostics: Schema.optional(WindowDiagnostics),
+    cachedWindow: Schema.optional(Schema.NullOr(WindowListing)),
+    currentWorkspace: Schema.optional(Schema.NullOr(Schema.String)),
   }),
   Schema.Struct({ type: Schema.Literal("displays"), displays: Schema.Array(DisplayObservation) }),
   Schema.Struct({
@@ -371,6 +413,46 @@ export const CommandResult = Schema.Union(
 );
 export type CommandResult = typeof CommandResult.Type;
 
+type MutableWindowIdentity = { -readonly [Field in keyof WindowIdentity]: WindowIdentity[Field] };
+
+function windowIdentity(window: WindowIdentity): WindowIdentity {
+  const result: MutableWindowIdentity = { id: window.id };
+  if (window.title !== undefined) result.title = window.title;
+  if (window.appName !== undefined) result.appName = window.appName;
+  return result;
+}
+
+function workspaceWindows(
+  world: World,
+  workspace: import("./world.js").WorkspaceState,
+): WindowIdentity[] {
+  const ids = new Set([
+    ...tiledMembers(workspace.tree).filter((id) => id !== EMPTY_TREE_LEAF),
+    ...workspace.floating,
+  ]);
+  return [...ids].map((id) => windowIdentity(world.windows.get(id) ?? { id }));
+}
+
+function windowMemberships(world: World) {
+  const memberships = new Map<string, { workspace: string; floating: boolean }>();
+  for (const workspace of world.workspaces.values()) {
+    for (const id of tiledMembers(workspace.tree)) {
+      if (id !== EMPTY_TREE_LEAF)
+        memberships.set(id, { workspace: workspace.name, floating: false });
+    }
+    for (const id of workspace.floating)
+      memberships.set(id, { workspace: workspace.name, floating: true });
+  }
+  return memberships;
+}
+
+function windowListing(
+  memberships: ReturnType<typeof windowMemberships>,
+  window: WindowObservation,
+): WindowListing {
+  return { ...window, workspace: memberships.get(window.id)?.workspace ?? null };
+}
+
 /**
  * Committed-state projection: user-facing view of topology, managed windows,
  * workspaces, focus, health and pending transaction metadata.
@@ -380,16 +462,7 @@ export function projectSnapshot(
   health: HealthState,
   pending: readonly PendingTransactionSnapshot[],
 ): StateSnapshot {
-  const memberToWorkspace = new Map<string, { workspace: string; floating: boolean }>();
-  for (const ws of world.workspaces.values()) {
-    for (const id of tiledMembers(ws.tree)) {
-      if (id !== EMPTY_TREE_LEAF)
-        memberToWorkspace.set(id, { workspace: ws.name, floating: false });
-    }
-    for (const id of ws.floating) {
-      memberToWorkspace.set(id, { workspace: ws.name, floating: true });
-    }
-  }
+  const memberToWorkspace = windowMemberships(world);
 
   const windows: ManagedWindowSnapshot[] = [...world.windows.values()].map((obs) => {
     const membership = memberToWorkspace.get(obs.id);
@@ -408,6 +481,7 @@ export function projectSnapshot(
     if (obs.bundleId !== undefined) snapshot.bundleId = obs.bundleId;
     if (obs.executablePath !== undefined) snapshot.executablePath = obs.executablePath;
     if (obs.title !== undefined) snapshot.title = obs.title;
+    if (obs.appName !== undefined) snapshot.appName = obs.appName;
     return snapshot;
   });
 
@@ -421,6 +495,7 @@ export function projectSnapshot(
       visibleOnDisplay: ws.visibleOnDisplay,
       preferredDisplay: ws.preferredDisplay,
       pinnedDisplayOverride: ws.pinnedDisplayOverride,
+      windows: workspaceWindows(world, ws),
     };
     if (ws.lastFocusedMember !== null) snapshot.lastFocusedMember = ws.lastFocusedMember;
     return snapshot;
@@ -453,8 +528,12 @@ export function projectSnapshot(
 export interface CommandBusDeps {
   clock: Clock;
   queue: TransactionQueue;
-  /** Committed world accessor — queries read ONLY from this. */
+  /** Committed world accessor for state, membership and cached observation. */
   getWorld(): World;
+  readonly observeWindow?: (
+    id: string | undefined,
+    pid?: number,
+  ) => Effect.Effect<WindowInspection, CommandError>;
   health(): HealthState;
   /** Engine-provided mutation application (desired state + rule pass). */
   applyMutation(command: Command): Effect.Effect<CommandResult, CommandError>;
@@ -483,10 +562,44 @@ export function createCommandBus(deps: CommandBusDeps): CommandBus {
             type: "state",
             snapshot: projectSnapshot(world, deps.health(), []),
           };
-        case "getWindows":
-          return { type: "windows", windows: [...world.windows.values()].map((w) => ({ ...w })) };
-        case "getWindow":
-          return { type: "window", window: world.windows.get(command.windowId) ?? null };
+        case "getWindows": {
+          const memberships = windowMemberships(world);
+          return {
+            type: "windows",
+            currentWorkspace: world.focusedWorkspace,
+            windows: [...world.windows.values()].map((window) =>
+              windowListing(memberships, window),
+            ),
+          };
+        }
+        case "getWindow": {
+          const id =
+            command.pid === undefined
+              ? (command.windowId ??
+                world.focusIntent?.id ??
+                [...world.windows.values()].find((window) => window.focused)?.id)
+              : undefined;
+          const cached = id === undefined ? undefined : world.windows.get(id);
+          const inspection =
+            (id === undefined && command.pid === undefined) || deps.observeWindow === undefined
+              ? undefined
+              : yield* deps.observeWindow(id, command.pid);
+          const latest = deps.getWorld();
+          const memberships = windowMemberships(latest);
+          const window = inspection === undefined ? cached : inspection.window;
+          const result: Extract<CommandResult, { type: "window" }> = {
+            type: "window",
+            currentWorkspace: latest.focusedWorkspace,
+            window: window == null ? null : windowListing(memberships, window),
+          };
+          if (inspection === undefined) return result;
+          const observed = {
+            ...result,
+            cachedWindow: cached === undefined ? null : windowListing(memberships, cached),
+          };
+          if (inspection.diagnostics === undefined) return observed;
+          return { ...observed, diagnostics: inspection.diagnostics };
+        }
         case "getDisplays":
           return { type: "displays", displays: world.topology.displays.map((d) => ({ ...d })) };
         case "getWorkspaces":
@@ -515,7 +628,7 @@ export function createCommandBus(deps: CommandBusDeps): CommandBus {
         case "validateConfig":
           return yield* deps.validateConfigCandidate();
         case "reloadConfig":
-          return yield* deps.reloadConfig(command.mode ?? "full");
+          return yield* deps.reloadConfig(command.mode ?? "delta");
         case "subscribe":
           return {
             type: "subscribed",
@@ -627,7 +740,7 @@ function windowIdOf(command: Command): string | null {
     case "unmanageWindow":
     case "moveWindowToWorkspace":
     case "probeWindowLimits":
-      return command.windowId;
+      return command.windowId ?? null;
     default:
       return null;
   }
@@ -647,6 +760,8 @@ export function mapStepCode(code: string | undefined): CommandErrorCode {
       return "geometry_verification_failed";
     case "rejected":
       return "geometry_rejected";
+    case "unresponsive":
+      return "unresponsive";
     case "not_controllable":
       return "window_not_controllable";
     case "stale":

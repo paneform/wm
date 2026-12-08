@@ -64,8 +64,9 @@ modular enough to split binaries if measurements justify it.
 
 Accessibility permission is required for daemon readiness. Screen Recording is
 optional; without it, window titles and off-process application names degrade.
-`wm doctor` checks both permissions, can open the appropriate System Settings
-panes, and reports concrete remediation. Native operations report permission
+`wm permissions` checks both permissions and reports concrete remediation.
+`wm permissions request --open-settings` can open the appropriate System Settings
+panes. Native operations report permission
 errors if access is revoked at runtime. Pointer-centering capability may degrade
 independently without making the window manager unavailable.
 
@@ -256,9 +257,8 @@ Workspace lifecycle is implicit:
   display. If none exists, use the frontmost window's display, then pointer
   display, then macOS primary display.
 - `move-window-to-workspace NAME` follows the moved window and focused
-  destination. If absent, create the workspace on the source workspace display.
-- A future separate `send` command may provide non-follow semantics; it is not
-  required initially.
+  destination by default. `--no-follow` keeps the source workspace visible
+  instead. If absent, create the workspace on the source workspace display.
 - Runtime-created workspaces are automatically deleted when empty and parked.
 - Configured workspaces persist while empty.
 - Empty workspaces are valid visible/focused desktops.
