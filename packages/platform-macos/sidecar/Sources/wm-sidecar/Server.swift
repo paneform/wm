@@ -49,6 +49,8 @@ final class SidecarServer {
   }
 
   func start() {
+    // AppKit's NSScreen cache only updates when NSApplication exists.
+    _ = NSApplication.shared
     if let line = Wire.encodeLine(
       ReadyMessage(
         version: Wire.version,
@@ -239,6 +241,7 @@ final class SidecarServer {
       guard let id = request.id else {
         return sendError(request, code: "invalid_request", detail: "focusWindow requires \"id\"")
       }
+      inventory.refreshTopology()
       guard let meta = inventory.metadata(for: id) else {
         return sendError(request, code: "not_found", detail: "unknown window \(id)")
       }
@@ -256,6 +259,7 @@ final class SidecarServer {
   /// mode=frame does size→position→size bookends; position/size do a single
   /// component write against a merged target.
   private func dispatchWrite(_ request: RequestMessage) async {
+    inventory.refreshTopology()
     guard let id = request.id else {
       return sendError(request, code: "invalid_request", detail: "setWindowFrame requires \"id\"")
     }
@@ -368,6 +372,7 @@ final class SidecarServer {
   /// Same-window operations are serialized; independent windows overlap
   /// while AX settle sleeps suspend. Aggregate results are request ordered.
   private func dispatchBatch(_ request: RequestMessage) async {
+    inventory.refreshTopology()
     guard let operations = request.operations else {
       return sendError(request, code: "invalid_request", detail: "executeBatch requires operations")
     }
