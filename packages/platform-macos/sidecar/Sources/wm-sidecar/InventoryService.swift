@@ -2,12 +2,12 @@ import AppKit
 import ApplicationServices
 import Foundation
 
-/// Periodic observation loop: topology by polling `CGGetOnlineDisplayList`
-/// (~500 ms; AppKit screen notifications never deliver without an event loop
-/// — bean wm-dm8l), windows by diffing successive AX+CG inventories (~1000 ms).
-/// Emits wire events through the provided sink; the first pass is baseline
-/// only. NSWorkspace sleep/wake/space/activation notifications are delivered
-/// on the main run loop and trigger out-of-band refreshes.
+/// Observation loop: windows by diffing successive AX+CG inventories (~1000 ms)
+/// and focus by reading the active app (~25 ms). Topology is refreshed on demand
+/// before display/geometry actions and ahead of reads, plus on best-effort
+/// AppKit screen-parameter and NSWorkspace sleep/wake/space/activation
+/// notifications. Correctness does not depend on notification delivery. Emits
+/// wire events through the provided sink; the first pass is baseline only.
 @MainActor
 final class InventoryService {
     typealias Sink = @MainActor @Sendable (EventMessage) -> Void
@@ -36,15 +36,21 @@ final class InventoryService {
     func start() {
         guard !started else { return }
         started = true
-        Task { await self.topologyLoop() }
+        refreshTopology()
         Task { await self.windowLoop() }
         Task { await self.focusLoop() }
         Self.installWorkspaceObservers(service: self)
+        Self.installScreenObservers(service: self)
     }
 
     // MARK: Snapshots
 
-    func currentTopology() -> TopologyValue? { lastTopology }
+    /// Refreshes and validates display topology on every read so a missed
+    /// notification cannot leave stale geometry in use.
+    func currentTopology() -> TopologyValue? {
+        refreshTopology()
+        return lastTopology
+    }
 
     func currentWindows() -> [WindowValue] {
         lastWindows.values.sorted { $0.id < $1.id }
@@ -115,13 +121,6 @@ final class InventoryService {
 
     // MARK: Loops
 
-    private func topologyLoop() async {
-        while !Task.isCancelled {
-            refreshTopology()
-            try? await Task.sleep(for: .milliseconds(500))
-        }
-    }
-
     private func windowLoop() async {
         while !Task.isCancelled {
             await refreshWindows()
@@ -169,7 +168,7 @@ final class InventoryService {
 
     // MARK: Topology
 
-    private func refreshTopology() {
+    func refreshTopology() {
         guard let online = TopologySource.onlineDisplayList() else { return }
         let screens = TopologySource.screenSnapshots()
         let topology = TopologySource.displays(online: online, screens: screens)
@@ -321,6 +320,16 @@ final class InventoryService {
             $0.refreshSoon()
         }
         observe(NSWorkspace.didActivateApplicationNotification) { $0.refreshSoon() }
+    }
+
+    nonisolated private static func installScreenObservers(service: InventoryService) {
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            Task { @MainActor in service.refreshTopology() }
+        }
     }
 
     fileprivate func forwardEvent(_ event: EventMessage) {
