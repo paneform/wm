@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { parseScenario, scenarioJsonSchema, type LayoutScenario } from "../src/scenario.js";
+import {
+  parseScenario,
+  playbackStartIndex,
+  playbackSteps,
+  scenarioJsonSchema,
+  type LayoutScenario,
+} from "../src/scenario.js";
 import { windowDragFrame, windowDragPointer, windowDragTargetFrame } from "../src/window-drag.js";
 import {
   describeScenarioCommandTokens,
@@ -25,6 +31,34 @@ const base = () => ({
 });
 
 describe("layout scenario schema", () => {
+  it("retains an optional playback boundary on command and event steps", () => {
+    const scenario = parseScenario({
+      ...base(),
+      steps: [
+        { command: "reconcile" },
+        { playback: "start", event: { kind: "focus_changed", windowId: null } },
+      ],
+    });
+    expect(playbackStartIndex(scenario.steps!)).toBe(1);
+    expect(playbackSteps(scenario)).toEqual([scenario.steps![1]]);
+    expect(playbackStartIndex([])).toBe(0);
+    expect(playbackSteps(base())).toEqual([]);
+  });
+
+  it("rejects duplicate and unknown playback markers", () => {
+    expect(() =>
+      parseScenario({
+        ...base(),
+        steps: [
+          { playback: "start", command: "reconcile" },
+          { playback: "start", command: "state" },
+        ],
+      }),
+    ).toThrow("at most one playback start marker");
+    expect(() =>
+      parseScenario({ ...base(), steps: [{ playback: "setup", command: "state" }] }),
+    ).toThrow();
+  });
   it("interpolates a clamped straight-line drag without changing dimensions", () => {
     const drag = {
       windowId: "terminal",
@@ -114,6 +148,9 @@ describe("layout scenario schema", () => {
   });
 
   it("uses shared token syntax and help for service commands", () => {
+    expect(() =>
+      parseScenarioCommand("window frame set 10 20 800 600 --window terminal"),
+    ).toThrow();
     expect(parseScenarioCommand('wm service "start"')).toEqual({
       type: "service",
       action: "start",
@@ -294,10 +331,13 @@ describe("layout scenario schema", () => {
       { ...base(), steps: [{ command: "state", event: { kind: "wake" } }] },
     ],
     ["malformed command", { ...base(), steps: [{ command: "rm -rf /" }] }],
-    ["unknown command window", { ...base(), steps: [{ command: "focus-window missing" }] }],
+    [
+      "unknown command window",
+      { ...base(), steps: [{ command: "window focus --window missing" }] },
+    ],
     [
       "unknown command display",
-      { ...base(), steps: [{ command: "workspace move-display 1 missing" }] },
+      { ...base(), steps: [{ command: "workspace move display missing --workspace 1" }] },
     ],
     [
       "unknown event window",
@@ -387,13 +427,13 @@ describe("layout scenario schema", () => {
       ...base(),
       steps: [
         { event: { kind: "window_added", window: { id: "editor", frame } } },
-        { command: "focus-window editor" },
+        { command: "window focus --window editor" },
         {
           event: { kind: "window_removed", windowId: "editor" },
           expect: { windows: { editor: { exists: false } } },
         },
         { event: { kind: "topology_changed", topology: [{ id: "display:new", frame }] } },
-        { command: "workspace move-display 1 display:new" },
+        { command: "workspace move display display:new --workspace 1" },
       ],
     });
     expect(scenario.steps).toHaveLength(5);

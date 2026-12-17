@@ -140,12 +140,20 @@ export const Constraints = Schema.Struct({
 });
 export interface Constraints extends Schema.Schema.Type<typeof Constraints> {}
 
-export const WindowObservation = Schema.Struct({
+export const WindowIdentity = Schema.Struct({
   id: Schema.String,
+  title: Schema.optional(Schema.String),
+  appName: Schema.optional(Schema.String),
+});
+export interface WindowIdentity extends Schema.Schema.Type<typeof WindowIdentity> {}
+
+export const WindowObservation = Schema.Struct({
+  ...WindowIdentity.fields,
   pid: Schema.Number,
+  /** Opaque lifetime token; changes when a native handle or process is reused. */
+  instanceId: Schema.optional(Schema.String),
   bundleId: Schema.optional(Schema.String),
   executablePath: Schema.optional(Schema.String),
-  title: Schema.optional(Schema.String),
   role: Schema.String,
   subrole: Schema.optional(Schema.String),
   frame: Frame,
@@ -157,6 +165,21 @@ export const WindowObservation = Schema.Struct({
   constraints: Schema.optional(Constraints),
 });
 export interface WindowObservation extends Schema.Schema.Type<typeof WindowObservation> {}
+
+export const WindowInventory = Schema.Struct({
+  windows: Schema.Array(WindowObservation),
+  unavailableWindowIds: Schema.Array(Schema.String),
+  closedWindowIds: Schema.Array(Schema.String),
+});
+export interface WindowInventory extends Schema.Schema.Type<typeof WindowInventory> {}
+
+/** Titles, geometry and state-dependent subroles are not lifetime identifiers. */
+export const sameWindowInstance = (a: WindowObservation, b: WindowObservation): boolean =>
+  a.id === b.id &&
+  a.pid === b.pid &&
+  (a.instanceId !== undefined || b.instanceId !== undefined
+    ? a.instanceId === b.instanceId
+    : a.role === b.role && a.bundleId === b.bundleId && a.executablePath === b.executablePath);
 
 export const WindowClass = Schema.Literal("normal", "transient", "system", "uncertain");
 export type WindowClass = typeof WindowClass.Type;
@@ -171,6 +194,7 @@ export const WriteErrorKind = Schema.Literal(
   "not_controllable",
   "stale",
   "ambiguous",
+  "unresponsive",
 );
 export type WriteErrorKind = typeof WriteErrorKind.Type;
 
@@ -183,7 +207,8 @@ export type WriteErrorKind = typeof WriteErrorKind.Type;
  * A single REQUIRED fingerprint deliberately avoids the absent-vs-null JSON
  * ambiguity of optional metadata fields: it is
  * `JSON.stringify([pid, role ?? null, subrole ?? null])`, so a replacement
- * sharing pid+role but carrying ANY subrole (including null vs non-null)
+ * with an optional fourth instanceId element when the platform supplies one.
+ * A replacement sharing pid+role but carrying ANY subrole (including null vs non-null)
  * produces a different fingerprint and is rejected as stale.
  */
 export const ExpectedWindowIdentity = Schema.Struct({
@@ -196,8 +221,14 @@ export const windowIdentityFingerprint = (observation: {
   pid: number;
   role?: string | null | undefined;
   subrole?: string | null | undefined;
+  instanceId?: string | undefined;
 }): string =>
-  JSON.stringify([observation.pid, observation.role ?? null, observation.subrole ?? null]);
+  JSON.stringify([
+    observation.pid,
+    observation.role ?? null,
+    observation.subrole ?? null,
+    ...(observation.instanceId === undefined ? [] : [observation.instanceId]),
+  ]);
 
 export const WriteObservation = Schema.Struct({
   requested: Frame,
@@ -205,6 +236,11 @@ export const WriteObservation = Schema.Struct({
   stable: Schema.Boolean,
   stableReads: Schema.optional(Schema.Number),
   errorKind: Schema.optional(WriteErrorKind),
+  /** Wall-clock duration of the adapter's whole write operation, in ms. */
+  durationMs: Schema.optional(Schema.Number),
+  /** Owning app's AX messaging was stalled at settle time — clamp-shaped
+   * evidence from this write must not be learned (bean wm-ixs4). */
+  appStalled: Schema.optional(Schema.Boolean),
 });
 export interface WriteObservation extends Schema.Schema.Type<typeof WriteObservation> {}
 
@@ -214,6 +250,7 @@ export const PlatformErrorCode = Schema.Literal(
   "stale",
   "ambiguous",
   "rejected",
+  "unresponsive",
   "permission",
   "unavailable",
 );
@@ -231,12 +268,24 @@ export class PlatformError extends Schema.TaggedError<PlatformError>()("Platform
 export const PlatformEvent = Schema.Union(
   Schema.Struct({ kind: Schema.Literal("topology_changed") }),
   Schema.Struct({ kind: Schema.Literal("window_added"), window: WindowObservation }),
-  Schema.Struct({ kind: Schema.Literal("window_removed"), windowId: Schema.String }),
+  Schema.Struct({
+    kind: Schema.Literal("window_removed"),
+    windowId: Schema.String,
+    /** Positive destruction evidence, not an inventory-diff absence. */
+    closed: Schema.optional(Schema.Boolean),
+  }),
   Schema.Struct({ kind: Schema.Literal("window_changed"), window: WindowObservation }),
   Schema.Struct({ kind: Schema.Literal("focus_changed"), windowId: Schema.NullOr(Schema.String) }),
   Schema.Struct({ kind: Schema.Literal("space_changed") }),
   Schema.Struct({ kind: Schema.Literal("sleep") }),
   Schema.Struct({ kind: Schema.Literal("wake") }),
+  /** Telemetry-only hints: an app's AX messaging started/stopped timing out. */
+  Schema.Struct({
+    kind: Schema.Literal("ax_stall"),
+    pid: Schema.Number,
+    app: Schema.optional(Schema.String),
+  }),
+  Schema.Struct({ kind: Schema.Literal("ax_recover"), pid: Schema.Number }),
 );
 export type PlatformEvent = typeof PlatformEvent.Type;
 

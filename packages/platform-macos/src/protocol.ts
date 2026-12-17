@@ -4,6 +4,7 @@ import {
   PlatformEvent,
   TopologyObservation,
   WindowObservation,
+  WindowInspection,
   WriteObservation,
 } from "@paneform/layout";
 
@@ -37,6 +38,8 @@ export type SidecarRequest =
   | { readonly op: "getTopology"; readonly reqId: string }
   | { readonly op: "getWindows"; readonly reqId: string }
   | { readonly op: "getWindow"; readonly reqId: string; readonly id: string }
+  | { readonly op: "inspectWindow"; readonly reqId: string; readonly id: string }
+  | { readonly op: "inspectApplication"; readonly reqId: string; readonly pid: number }
   | SetWindowFrameRequest
   | { readonly op: "executeBatch"; readonly reqId: string; readonly operations: readonly unknown[] }
   | {
@@ -86,6 +89,8 @@ export type ResultSchemaFor = {
   getTopology: typeof TopologyResult;
   getWindows: typeof WindowsResult;
   getWindow: typeof WindowResult;
+  inspectWindow: typeof WindowInspection;
+  inspectApplication: typeof WindowInspection;
   setWindowFrame: typeof WriteObservation;
   executeBatch: typeof BatchResult;
   focusWindow: typeof FocusResult;
@@ -98,17 +103,41 @@ export type ResultSchemaFor = {
 
 const BatchOperationResult = Schema.Struct({
   operationId: Schema.String,
-  requested: Schema.optional(Schema.Struct({ x: Schema.Number, y: Schema.Number, width: Schema.Number, height: Schema.Number })),
-  observed: Schema.optional(Schema.Struct({ x: Schema.Number, y: Schema.Number, width: Schema.Number, height: Schema.Number })),
+  requested: Schema.optional(
+    Schema.Struct({
+      x: Schema.Number,
+      y: Schema.Number,
+      width: Schema.Number,
+      height: Schema.Number,
+    }),
+  ),
+  observed: Schema.optional(
+    Schema.Struct({
+      x: Schema.Number,
+      y: Schema.Number,
+      width: Schema.Number,
+      height: Schema.Number,
+    }),
+  ),
   stable: Schema.optional(Schema.Boolean),
   stableReads: Schema.optional(Schema.Number),
   frontmostPid: Schema.optional(Schema.Number),
   focused: Schema.optional(Schema.Boolean),
   main: Schema.optional(Schema.Boolean),
-  error: Schema.optional(Schema.Struct({
-    code: Schema.Literal("not_found", "not_controllable", "stale", "ambiguous", "rejected", "permission", "unavailable"),
-    detail: Schema.optional(Schema.String),
-  })),
+  error: Schema.optional(
+    Schema.Struct({
+      code: Schema.Literal(
+        "not_found",
+        "not_controllable",
+        "stale",
+        "ambiguous",
+        "rejected",
+        "permission",
+        "unavailable",
+      ),
+      detail: Schema.optional(Schema.String),
+    }),
+  ),
 });
 export const BatchResult = Schema.Struct({
   operations: Schema.Array(BatchOperationResult),
@@ -126,6 +155,8 @@ export const SubscribeResult = Schema.Struct({
 export const TopologyResult = Schema.Struct({ topology: TopologyObservation });
 export const WindowsResult = Schema.Struct({
   windows: Schema.Array(WindowObservation),
+  unavailableWindowIds: Schema.optional(Schema.Array(Schema.String)),
+  closedWindowIds: Schema.optional(Schema.Array(Schema.String)),
 });
 /** Absent window decodes to null per the contract. */
 export const WindowResult = Schema.Struct({
@@ -135,10 +166,20 @@ export const FocusResult = Schema.Struct({
   frontmostPid: Schema.optional(Schema.Number),
   focused: Schema.optional(Schema.Boolean),
   main: Schema.optional(Schema.Boolean),
-  error: Schema.optional(Schema.Struct({
-    code: Schema.Literal("not_found", "not_controllable", "stale", "ambiguous", "rejected", "permission", "unavailable"),
-    detail: Schema.optional(Schema.String),
-  })),
+  error: Schema.optional(
+    Schema.Struct({
+      code: Schema.Literal(
+        "not_found",
+        "not_controllable",
+        "stale",
+        "ambiguous",
+        "rejected",
+        "permission",
+        "unavailable",
+      ),
+      detail: Schema.optional(Schema.String),
+    }),
+  ),
 });
 
 // ---------------------------------------------------------------------------
@@ -201,6 +242,7 @@ const eventByKind: Record<string, Schema.Struct.Type<never>> = {
   window_removed: Schema.Struct({
     kind: Schema.Literal("window_removed"),
     windowId: Schema.String,
+    closed: Schema.optional(Schema.Boolean),
   }),
   window_changed: Schema.Struct({
     kind: Schema.Literal("window_changed"),
@@ -213,13 +255,17 @@ const eventByKind: Record<string, Schema.Struct.Type<never>> = {
   space_changed: Schema.Struct({ kind: Schema.Literal("space_changed") }),
   sleep: Schema.Struct({ kind: Schema.Literal("sleep") }),
   wake: Schema.Struct({ kind: Schema.Literal("wake") }),
+  ax_stall: Schema.Struct({
+    kind: Schema.Literal("ax_stall"),
+    pid: Schema.Number,
+    app: Schema.optional(Schema.String),
+  }),
+  ax_recover: Schema.Struct({ kind: Schema.Literal("ax_recover"), pid: Schema.Number }),
 };
 
 export type ProtocolIssue = { readonly reason: string };
 
-export function decodePlatformEvent(
-  raw: unknown,
-): Either.Either<PlatformEvent, ProtocolIssue> {
+export function decodePlatformEvent(raw: unknown): Either.Either<PlatformEvent, ProtocolIssue> {
   const envelope = Schema.decodeUnknownEither(EventEnvelope)(raw);
   if (Either.isLeft(envelope)) {
     return Either.left({ reason: "not an event envelope" });
@@ -257,6 +303,7 @@ const KNOWN_CODES = new Set([
   "stale",
   "ambiguous",
   "rejected",
+  "unresponsive",
   "permission",
   "unavailable",
 ]);
