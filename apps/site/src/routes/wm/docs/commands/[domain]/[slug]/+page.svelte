@@ -1,12 +1,12 @@
 <script lang="ts">
   import { commandDocs } from "@paneform/layout";
   import { playbackSteps } from "@paneform/layout-browser";
-  import DemoStage from "$lib/docs/DemoStage.svelte";
-  import WindowObservationDetails from "$lib/docs/WindowObservationDetails.svelte";
-  import { demoDefinitions, demosForCommand } from "$lib/docs/demo-data.js";
-  import { payloadTooltips } from "$lib/docs/payload-tooltip.js";
-  import { commandHref, commandBreadcrumbs } from "$lib/docs/navigation.js";
-  import { argumentRows, invocationRows } from "$lib/docs/invocations.js";
+  import DemoStage from "#lib/docs/DemoStage.svelte";
+  import WindowObservationDetails from "#lib/docs/WindowObservationDetails.svelte";
+  import { demoDefinitions, demosForCommand } from "#lib/docs/demo-data.js";
+  import { payloadTooltips } from "#lib/docs/payload-tooltip.js";
+  import { commandHref, commandBreadcrumbs } from "#lib/docs/navigation.js";
+  import { argumentRows, invocationRows } from "#lib/docs/invocations.js";
   let { data } = $props();
   const doc = $derived(data.doc);
   const related = $derived(commandDocs.filter((item) => item.domain === doc.domain && item.slug !== doc.slug).slice(0, 3));

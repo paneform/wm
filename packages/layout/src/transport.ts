@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { Command } from "./commands.js";
 import { StateSnapshot } from "./commands.js";
 import { WIRE_PROTOCOL_VERSION } from "./constants.js";
@@ -23,12 +23,14 @@ export const WireRequest = Schema.Struct({
   type: Schema.Literal("request"),
   id: Schema.String,
   command: Command.pipe(
-    Schema.filter(
-      (command): boolean =>
-        command.type !== "probeWindowLimits" && command.type !== "setWindowFrame",
-      {
-        message: () => "Limit probing and frame setting are internal APIs, not public commands",
-      },
+    Schema.check(
+      Schema.makeFilter(
+        (command): boolean =>
+          command.type !== "probeWindowLimits" && command.type !== "setWindowFrame",
+        {
+          message: "Limit probing and frame setting are internal APIs, not public commands",
+        },
+      ),
     ),
   ),
 });
@@ -50,13 +52,13 @@ export type WireResponse =
       readonly error: WireError;
     };
 
-export const WireResponse: Schema.Schema<WireResponse> = Schema.Union(
+export const WireResponse = Schema.Union([
   Schema.Struct({
     v: V,
     type: Schema.Literal("response"),
     id: Schema.String,
     ok: Schema.Literal(true),
-    data: Schema.Unknown,
+    data: Schema.Unknown.pipe(Schema.withDecodingDefaultType(Effect.succeed(undefined))),
   }),
   Schema.Struct({
     v: V,
@@ -65,7 +67,7 @@ export const WireResponse: Schema.Schema<WireResponse> = Schema.Union(
     ok: Schema.Literal(false),
     error: WireError,
   }),
-);
+]);
 
 export interface WireEvent {
   readonly v: typeof WIRE_PROTOCOL_VERSION;
@@ -75,12 +77,12 @@ export interface WireEvent {
   readonly payload: unknown;
 }
 
-export const WireEvent: Schema.Schema<WireEvent> = Schema.Struct({
+export const WireEvent = Schema.Struct({
   v: V,
   type: Schema.Literal("event"),
-  seq: Schema.Number,
+  seq: Schema.Finite,
   topic: Schema.String,
-  payload: Schema.Unknown,
+  payload: Schema.Unknown.pipe(Schema.withDecodingDefaultType(Effect.succeed(undefined))),
 });
 
 /** Full committed state on subscribe or gap recovery. */
@@ -92,12 +94,7 @@ export const WireSnapshot = Schema.Struct({
 export type WireSnapshot = Schema.Schema.Type<typeof WireSnapshot>;
 
 export type WireMessage = WireRequest | WireResponse | WireEvent | WireSnapshot;
-export const WireMessage: Schema.Schema<WireMessage> = Schema.Union(
-  WireRequest,
-  WireResponse,
-  WireEvent,
-  WireSnapshot,
-);
+export const WireMessage = Schema.Union([WireRequest, WireResponse, WireEvent, WireSnapshot]);
 
 export function encodeWireMessage(message: WireMessage): string {
   return JSON.stringify(Schema.decodeUnknownSync(JsonSerializableValueSchema)(message));

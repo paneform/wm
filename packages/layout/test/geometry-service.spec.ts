@@ -130,7 +130,7 @@ describe("geometry-service guarded writes", () => {
 
     expect(Exit.isFailure(exit)).toBe(true);
     if (Exit.isFailure(exit)) {
-      const failure = Cause.failureOption(exit.cause);
+      const failure = Cause.findErrorOption(exit.cause);
       expect(failure).toMatchObject({
         _tag: "Some",
         value: { observed: clamped, stable: true, stableReads: 3 },
@@ -156,7 +156,7 @@ describe("geometry-service guarded writes", () => {
 
     expect(Exit.isFailure(exit)).toBe(true);
     if (Exit.isFailure(exit)) {
-      const failure = Cause.failureOption(exit.cause);
+      const failure = Cause.findErrorOption(exit.cause);
       if (failure._tag === "Some") {
         expect(failure.value.code).toBe("unresponsive");
         expect(failure.value.durationMs).toBe(1520);
@@ -181,7 +181,7 @@ describe("geometry-service guarded writes", () => {
 
     expect(Exit.isFailure(exit)).toBe(true);
     if (Exit.isFailure(exit)) {
-      const failure = Cause.failureOption(exit.cause);
+      const failure = Cause.findErrorOption(exit.cause);
       if (failure._tag === "Some") expect(failure.value.code).toBe("stale");
     }
     expect(writes).toBe(0);
@@ -200,7 +200,7 @@ describe("geometry-service guarded writes", () => {
     const ordinary = await runPositionClamp(makeAdapter(), false);
     expect(Exit.isFailure(ordinary)).toBe(true);
     if (Exit.isFailure(ordinary)) {
-      const failure = Cause.failureOption(ordinary.cause);
+      const failure = Cause.findErrorOption(ordinary.cause);
       if (failure._tag === "Some") expect(failure.value.outcome).toBe("failed");
     }
   });
@@ -226,7 +226,7 @@ describe("geometry-service guarded writes", () => {
     const untouched = await apply(1);
     expect(Exit.isFailure(untouched)).toBe(true);
     if (Exit.isFailure(untouched)) {
-      const failure = Cause.failureOption(untouched.cause);
+      const failure = Cause.findErrorOption(untouched.cause);
       if (failure._tag === "Some") expect(failure.value.outcome).toBe("failed");
     }
 
@@ -279,7 +279,7 @@ describe("geometry-service guarded writes", () => {
 
     expect(Exit.isFailure(exit)).toBe(true);
     if (Exit.isFailure(exit)) {
-      const failure = Cause.failureOption(exit.cause);
+      const failure = Cause.findErrorOption(exit.cause);
       if (failure._tag === "Some") {
         expect(failure.value.code).toBe("rejected");
         expect(failure.value.appStalled).toBe(true);
@@ -364,7 +364,7 @@ describe("geometry-service guarded writes", () => {
     );
     expect(Exit.isFailure(exit)).toBe(true);
     if (Exit.isFailure(exit)) {
-      const failure = Cause.failureOption(exit.cause);
+      const failure = Cause.findErrorOption(exit.cause);
       expect(failure._tag).toBe("Some");
       if (failure._tag === "Some") expect(failure.value.code).toBe(code);
     }
@@ -390,7 +390,7 @@ describe("geometry-service guarded writes", () => {
     expect(Exit.isFailure(exit)).toBe(true);
     expect(mutations).toBe(0);
     if (Exit.isFailure(exit)) {
-      const failure = Cause.failureOption(exit.cause);
+      const failure = Cause.findErrorOption(exit.cause);
       if (failure._tag === "Some") {
         expect(failure.value).toMatchObject({ code: "stale", observed: replacementFrame });
       }

@@ -1,6 +1,6 @@
 <script lang="ts">
-  import PaneformWordmark from "$lib/hero/PaneformWordmark.svelte";
-  import WmHero from "$lib/hero/WmHero.svelte";
+  import PaneformWordmark from "#lib/hero/PaneformWordmark.svelte";
+  import WmHero from "#lib/hero/WmHero.svelte";
 </script>
 
 <main class="og-page">

@@ -1,5 +1,5 @@
 import { ConfigSchema } from "@paneform/layout";
-import { JSONSchema } from "effect";
+import { Schema } from "effect";
 import { describe, expect, test } from "vitest";
 import { configFieldDocs, validateConfigFieldDoc } from "../src/lib/docs/config-examples.js";
 import { configReference, type ConfigFieldRef } from "../src/lib/docs/config-reference.js";
@@ -9,6 +9,7 @@ import { configReference, type ConfigFieldRef } from "../src/lib/docs/config-ref
 // ConfigSchema's generated JSON Schema.
 
 interface SchemaNode {
+  anyOf?: readonly SchemaNode[];
   type?: string;
   properties?: Record<string, SchemaNode>;
   required?: readonly string[];
@@ -21,9 +22,11 @@ interface SchemaNode {
   additionalProperties?: SchemaNode;
 }
 
-// SAFETY: JSONSchema.make returns a structurally compatible JSON Schema
-// document; the walker only reads the standard keywords declared on SchemaNode.
-const schema = JSONSchema.make(ConfigSchema) as SchemaNode;
+// SAFETY: Schema.toJsonSchemaDocument returns a JSON Schema document whose
+// root schema is structurally compatible; the walker only reads standard keywords.
+const schema = Schema.toJsonSchemaDocument(ConfigSchema, {
+  onExcessProperty: "error",
+}).schema as SchemaNode;
 
 describe("configuration doc examples", () => {
   const properties = schema.properties ?? {};
@@ -60,12 +63,22 @@ describe("configuration reference tree", () => {
 
   const failures: string[] = [];
   const referencedPaths = new Set<string>();
+  // Effect 4 renders an optional key as `anyOf: [schema, null]` because its
+  // JSON Schema describes the canonical JSON form (null encodes undefined).
+  const optionalValue = (node: SchemaNode): SchemaNode => {
+    if (node.anyOf === undefined) return node;
+    const nonNull = node.anyOf.filter((branch) => branch.type !== "null");
+    const hasNull = node.anyOf.some((branch) => branch.type === "null");
+    return hasNull && nonNull.length === 1 ? optionalValue(nonNull[0]!) : node;
+  };
+
   const collectSchema = (
     node: SchemaNode,
     path: string,
     required: readonly string[],
     into: Map<string, { node: SchemaNode; required: readonly string[] }>,
   ): void => {
+    node = optionalValue(node);
     into.set(path, { node, required });
     if (node.properties !== undefined) {
       for (const [key, child] of Object.entries(node.properties))
@@ -73,7 +86,7 @@ describe("configuration reference tree", () => {
       return;
     }
     if (node.items !== undefined) {
-      const items = node.items;
+      const items = optionalValue(node.items);
       if (items.properties !== undefined)
         for (const [key, child] of Object.entries(items.properties))
           collectSchema(child, `${path}[].${key}`, items.required ?? [], into);
@@ -97,7 +110,7 @@ describe("configuration reference tree", () => {
         `${path}: reference says ${ref.required ? "required" : "optional"}, schema says ${shouldBeRequired ? "required" : "optional"}`,
       );
     const kind = ref.kind;
-    const node = entry.node;
+    const node = optionalValue(entry.node);
     if (kind.kind === "number") {
       if (node.type !== "number") failures.push(`${path}: schema is not a number`);
       if ((kind.minimum ?? null) !== (node.minimum ?? null))
@@ -120,7 +133,7 @@ describe("configuration reference tree", () => {
     } else if (kind.kind === "object") {
       for (const child of kind.fields) compare(child, `${path}.${child.key}`, node.required ?? []);
     } else {
-      const items = node.items;
+      const items = node.items === undefined ? undefined : optionalValue(node.items);
       if (items === undefined) {
         failures.push(`${path}: schema array has no items`);
         return;

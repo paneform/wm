@@ -7,7 +7,7 @@ import { BSP_DEFAULT_GAP, RESIZE_INCREMENT_DEFAULT } from "./constants.js";
 // Schema-validates it. Unknown fields are errors. Workspaces inherit global
 // defaults field-by-field.
 
-const MarginSchema = Schema.Number.pipe(Schema.nonNegative());
+const MarginSchema = Schema.Finite.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0)));
 
 export const MarginsSchema = Schema.Struct({
   top: Schema.optional(MarginSchema),
@@ -26,10 +26,12 @@ export const MatcherSchema = Schema.Struct({
 });
 export interface Matcher extends Schema.Schema.Type<typeof MatcherSchema> {}
 
-const ModeSchema = Schema.Literal("bsp", "floating");
+const ModeSchema = Schema.Literals(["bsp", "floating"]);
 
-const GapSchema = Schema.Number.pipe(Schema.between(0, 128));
-const ResizeIncrementSchema = Schema.Number.pipe(Schema.between(0.01, 0.5));
+const GapSchema = Schema.Finite.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 128 })));
+const ResizeIncrementSchema = Schema.Finite.pipe(
+  Schema.check(Schema.isBetween({ minimum: 0.01, maximum: 0.5 })),
+);
 
 export const GlobalDefaultsSchema = Schema.Struct({
   mode: Schema.optional(ModeSchema),
@@ -40,14 +42,14 @@ export const GlobalDefaultsSchema = Schema.Struct({
 export interface GlobalDefaults extends Schema.Schema.Type<typeof GlobalDefaultsSchema> {}
 
 export const DisplayConfigSchema = Schema.Struct({
-  display: Schema.String.pipe(Schema.minLength(1)),
+  display: Schema.String.pipe(Schema.check(Schema.isMinLength(1))),
   margins: Schema.optional(MarginsSchema),
   gap: Schema.optional(GapSchema),
 });
 export interface DisplayConfig extends Schema.Schema.Type<typeof DisplayConfigSchema> {}
 
 export const WorkspaceConfigSchema = Schema.Struct({
-  name: Schema.String.pipe(Schema.minLength(1)),
+  name: Schema.String.pipe(Schema.check(Schema.isMinLength(1))),
   preferredDisplay: Schema.optional(Schema.String),
   mode: Schema.optional(ModeSchema),
   margins: Schema.optional(MarginsSchema),
@@ -57,10 +59,10 @@ export const WorkspaceConfigSchema = Schema.Struct({
 });
 export interface WorkspaceConfig extends Schema.Schema.Type<typeof WorkspaceConfigSchema> {}
 
-export const KeybindsSchema = Schema.Record({
-  key: Schema.String.pipe(Schema.minLength(1)),
-  value: Schema.String.pipe(Schema.minLength(1)),
-});
+export const KeybindsSchema = Schema.Record(
+  Schema.String.pipe(Schema.check(Schema.isMinLength(1))),
+  Schema.String.pipe(Schema.check(Schema.isMinLength(1))),
+);
 export interface Keybinds extends Schema.Schema.Type<typeof KeybindsSchema> {}
 
 export const ExperimentsSchema = Schema.Struct({
@@ -76,7 +78,7 @@ export const ConfigSchema = Schema.Struct({
   experiments: Schema.optional(ExperimentsSchema),
 });
 export interface Config extends Schema.Schema.Type<typeof ConfigSchema> {}
-export type ConfigInput = Schema.Schema.Encoded<typeof ConfigSchema>;
+export type ConfigInput = Schema.Codec.Encoded<typeof ConfigSchema>;
 
 export class ConfigInvalidError extends Error {
   readonly issues: readonly string[];

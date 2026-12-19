@@ -2,16 +2,18 @@ import { Schema } from "effect";
 import { JsonValueSchema, WindowObservation } from "./schema.js";
 
 export const AXQueryResult = Schema.Struct({
-  scope: Schema.Literal("window", "application", "system"),
+  scope: Schema.Literals(["window", "application", "system"]),
   attribute: Schema.String,
   errorCode: Schema.Int,
   errorName: Schema.String,
   valueType: Schema.String,
   value: JsonValueSchema,
 }).pipe(
-  Schema.filter(
-    (query) => query.errorCode === 0 || (query.value === null && query.valueType === "none"),
-    { message: () => "failed AX queries must not carry a usable value" },
+  Schema.check(
+    Schema.makeFilter(
+      (query) => query.errorCode === 0 || (query.value === null && query.valueType === "none"),
+      { message: "failed AX queries must not carry a usable value" },
+    ),
   ),
 );
 export interface AXQueryResult extends Schema.Schema.Type<typeof AXQueryResult> {}

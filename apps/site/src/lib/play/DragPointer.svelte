@@ -1,7 +1,7 @@
 <script lang="ts">
-  import CursorArrow from "$lib/desktop/CursorArrow.svelte";
-  import type { Frame } from "$lib/desktop/desktop-model.js";
-  import type { WindowDragPreview } from "$lib/desktop/window-drag-types.js";
+  import CursorArrow from "#lib/desktop/CursorArrow.svelte";
+  import type { Frame } from "#lib/desktop/desktop-model.js";
+  import type { WindowDragPreview } from "#lib/desktop/window-drag-types.js";
 
   let { stage, viewport, preview }: {
     stage: HTMLElement | undefined;

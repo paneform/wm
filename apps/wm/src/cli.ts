@@ -258,7 +258,7 @@ async function main(): Promise<number> {
         try: () => executeEngineCommand(engine, command),
         catch: (error) => error,
       }).pipe(
-        Effect.catchAll((error) =>
+        Effect.catch((error) =>
           Effect.sync(() => console.error(`[keybind] command failed: ${String(error)}`)),
         ),
         Effect.asVoid,

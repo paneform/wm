@@ -1,4 +1,4 @@
-import { Effect, Stream } from "effect";
+import { Effect, Queue, Stream } from "effect";
 import { PlatformError, windowIdentityFingerprint } from "../../src/schema.ts";
 import type {
   Constraints,
@@ -528,11 +528,12 @@ export function createFakePlatform(options: FakePlatformOptions): FakePlatform {
     for (const listener of listeners) listener(event);
   };
 
-  const eventsStream: Stream.Stream<PlatformEvent> = Stream.asyncPush<PlatformEvent>((emit) =>
+  const eventsStream: Stream.Stream<PlatformEvent> = Stream.callback<PlatformEvent>((emit) =>
     Effect.acquireRelease(
       Effect.sync(() => {
         const listener = (event: PlatformEvent): void => {
-          emit.single(event);
+          Queue.offerUnsafe(emit, event);
+          Queue.flushUnsafe(emit);
         };
         listeners.add(listener);
         return listener;
@@ -958,7 +959,7 @@ export function createFakePlatform(options: FakePlatformOptions): FakePlatform {
               active: activeBatchOperations,
             });
             if (operation.kind === "focus") {
-              const outcome = yield* Effect.either(
+              const outcome = yield* Effect.result(
                 Effect.gen(function* () {
                   const window = resolveWindow(operation.windowId);
                   if (window === undefined)
@@ -975,11 +976,11 @@ export function createFakePlatform(options: FakePlatformOptions): FakePlatform {
                 phase: "finish",
                 active: activeBatchOperations,
               });
-              if (outcome._tag === "Left") {
-                wave.push({ operationId: operation.operationId, error: outcome.left });
+              if (outcome._tag === "Failure") {
+                wave.push({ operationId: operation.operationId, error: outcome.failure });
                 continue;
               }
-              const focus: PlatformFocusResult = outcome.right;
+              const focus: PlatformFocusResult = outcome.success;
               const rejected = rejectedBatchFocus.get(operation.windowId);
               rejectedBatchFocus.delete(operation.windowId);
               wave.push({
@@ -991,7 +992,7 @@ export function createFakePlatform(options: FakePlatformOptions): FakePlatform {
                     : platformError(rejected, `simulated ${rejected} after AX focus`),
               });
             } else {
-              const outcome = yield* Effect.either(
+              const outcome = yield* Effect.result(
                 setWindowFrame(operation.windowId, operation.frame, operation.expectedIdentity),
               );
               activeBatchOperations -= 1;
@@ -1000,11 +1001,11 @@ export function createFakePlatform(options: FakePlatformOptions): FakePlatform {
                 phase: "finish",
                 active: activeBatchOperations,
               });
-              if (outcome._tag === "Left") {
-                wave.push({ operationId: operation.operationId, error: outcome.left });
+              if (outcome._tag === "Failure") {
+                wave.push({ operationId: operation.operationId, error: outcome.failure });
                 continue;
               }
-              const write: WriteObservation = outcome.right;
+              const write: WriteObservation = outcome.success;
               const rejected = rejectedBatchWrites.get(operation.windowId);
               rejectedBatchWrites.delete(operation.windowId);
               wave.push({

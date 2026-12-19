@@ -6,7 +6,7 @@
     tokens,
     type KeyboardChord,
     type KeyboardKey,
-  } from "$lib/design/tokens.js";
+  } from "#lib/design/tokens.js";
   import type { KeyboardController, KeyboardSnapshot } from "./keyboard-controller.js";
   import KeyboardKeyFace from "./KeyboardKeyFace.svelte";
   import { shortcutReadoutKeyIds, sortShortcutKeys } from "./shortcut-key-order.js";

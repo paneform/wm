@@ -1,4 +1,4 @@
-import { Either, Effect, Schema, Stream } from "effect";
+import { Result, Effect, Schema, Stream } from "effect";
 import type {
   ExpectedWindowIdentity,
   Frame,
@@ -169,7 +169,7 @@ const resolveDefaultSidecarPath = (): string => {
 
 interface PendingEntry {
   readonly op: string;
-  readonly schema: Schema.Schema<unknown, unknown>;
+  readonly schema: Schema.Codec<unknown, unknown>;
   readonly timeout: NodeJS.Timeout;
   resume(effect: Effect.Effect<unknown, PlatformError>): void;
 }
@@ -249,10 +249,10 @@ export const createMacOsSidecarAdapter = (
 
     const request = <A>(
       op: string,
-      expected: Schema.Schema<A>,
+      expected: Schema.Codec<A>,
       params: Record<string, unknown> = {},
     ): Effect.Effect<A, PlatformError> =>
-      Effect.async<A, PlatformError>((resume) => {
+      Effect.callback<A, PlatformError>((resume) => {
         void (async () => {
           await readySettled;
           if (!alive) {
@@ -271,7 +271,7 @@ export const createMacOsSidecarAdapter = (
           }, REQUEST_TIMEOUT_MS);
           pending.set(reqId, {
             op,
-            schema: expected as Schema.Schema<unknown, unknown>,
+            schema: expected as Schema.Codec<unknown, unknown>,
             timeout,
             resume: resume as (effect: Effect.Effect<unknown, PlatformError>) => void,
           });
@@ -287,13 +287,13 @@ export const createMacOsSidecarAdapter = (
         issue(`result for untracked reqId "${reqId}"`);
         return;
       }
-      const decoded = Schema.decodeUnknownEither(entry.schema)(result);
-      if (Either.isLeft(decoded)) {
-        issue(`invalid ${entry.op} result for "${reqId}": ${String(decoded.left)}`);
+      const decoded = Schema.decodeUnknownResult(entry.schema)(result);
+      if (Result.isFailure(decoded)) {
+        issue(`invalid ${entry.op} result for "${reqId}": ${String(decoded.failure)}`);
         complete(reqId, Effect.fail(makeError("unavailable", `invalid ${entry.op} result`)));
         return;
       }
-      complete(reqId, Effect.succeed(decoded.right));
+      complete(reqId, Effect.succeed(decoded.success));
     };
 
     const onLine = (line: string) => {
@@ -309,12 +309,12 @@ export const createMacOsSidecarAdapter = (
       }
 
       // Handshake.
-      const ready = Schema.decodeUnknownEither(ReadyMessage)(raw);
-      if (Either.isRight(ready)) {
+      const ready = Schema.decodeUnknownResult(ReadyMessage)(raw);
+      if (Result.isSuccess(ready)) {
         resolveReady({
-          version: ready.right.version,
-          accessibility: ready.right.accessibility,
-          screenRecording: ready.right.screenRecording,
+          version: ready.success.version,
+          accessibility: ready.success.accessibility,
+          screenRecording: ready.success.screenRecording,
         });
         // Subscribe immediately; its response is correlated like any other.
         const reqId = `r${++reqCounter}`;
@@ -323,7 +323,7 @@ export const createMacOsSidecarAdapter = (
         }, REQUEST_TIMEOUT_MS);
         pending.set(reqId, {
           op: "subscribe",
-          schema: SubscribeResult as Schema.Schema<unknown, unknown>,
+          schema: SubscribeResult as Schema.Codec<unknown, unknown>,
           timeout,
           resume: () => {},
         });
@@ -333,24 +333,24 @@ export const createMacOsSidecarAdapter = (
 
       // Events.
       const event = decodePlatformEvent(raw);
-      if (Either.isRight(event)) {
-        events.push(event.right);
+      if (Result.isSuccess(event)) {
+        events.push(event.success);
         return;
       }
 
-      const keybind = Schema.decodeUnknownEither(KeybindActionEvent)(raw);
-      if (Either.isRight(keybind)) {
-        keybindActions.push(keybind.right.action);
+      const keybind = Schema.decodeUnknownResult(KeybindActionEvent)(raw);
+      if (Result.isSuccess(keybind)) {
+        keybindActions.push(keybind.success.action);
         return;
       }
 
       // Correlated / uncorrelated errors. Checked BEFORE results: an error
       // envelope carries no "result" key, but Schema.Unknown would otherwise
       // accept its absence and misroute the message into onResult.
-      const failure = Schema.decodeUnknownEither(ErrorEnvelope)(raw);
-      if (Either.isRight(failure)) {
-        const { code, detail } = failure.right.error;
-        const reqId = failure.right.reqId;
+      const failure = Schema.decodeUnknownResult(ErrorEnvelope)(raw);
+      if (Result.isSuccess(failure)) {
+        const { code, detail } = failure.success.error;
+        const reqId = failure.success.reqId;
         const mappedCode = mapErrorCode(code) as PlatformError["code"];
         if (
           typeof reqId === "string" &&
@@ -363,9 +363,9 @@ export const createMacOsSidecarAdapter = (
       }
 
       // Correlated results.
-      const envelope = Schema.decodeUnknownEither(ResultEnvelope)(raw);
-      if (Either.isRight(envelope)) {
-        onResult(envelope.right.reqId, envelope.right.result);
+      const envelope = Schema.decodeUnknownResult(ResultEnvelope)(raw);
+      if (Result.isSuccess(envelope)) {
+        onResult(envelope.success.reqId, envelope.success.result);
         return;
       }
 

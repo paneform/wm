@@ -109,7 +109,7 @@ async function makeHarness(seed: number): Promise<Harness> {
     engine,
     events,
     execute: async (command: Command) => {
-      await Effect.runPromise(Effect.either(engine.execute(command)));
+      await Effect.runPromise(Effect.result(engine.execute(command)));
     },
     snapshot: () => Effect.runPromise(engine.state()),
     stop: async () => {
@@ -123,10 +123,10 @@ function scenarioContext(harness: Harness): ScenarioContext {
   return {
     sim: harness.sim,
     execute: async (command: Command): Promise<ScenarioExecuteOutcome> => {
-      const result = await Effect.runPromise(Effect.either(harness.engine.execute(command)));
-      return result._tag === "Right"
+      const result = await Effect.runPromise(Effect.result(harness.engine.execute(command)));
+      return result._tag === "Success"
         ? { ok: true, detail: "ok" }
-        : { ok: false, detail: result.left.code };
+        : { ok: false, detail: result.failure.code };
     },
   };
 }
@@ -170,7 +170,7 @@ describe("web platform sim determinism", () => {
     // Fixed-size window refuses size writes at the API level.
     results.push(
       await Effect.runPromise(
-        Effect.either(adapter.setWindowSize(fixed, { width: 200, height: 200 })),
+        Effect.result(adapter.setWindowSize(fixed, { width: 200, height: 200 })),
       ),
     );
     results.push(
@@ -292,11 +292,11 @@ describe("sim personalities", () => {
     });
     // Hard AX-level refusal — the probe counts this toward resizable=fixed.
     const refused = await Effect.runPromise(
-      Effect.either(sim.adapter.setWindowSize(id, { width: 100, height: 100 })),
+      Effect.result(sim.adapter.setWindowSize(id, { width: 100, height: 100 })),
     );
-    expect(refused._tag).toBe("Left");
-    if (refused._tag === "Left") {
-      expect(refused.left.code).toBe("rejected");
+    expect(refused._tag).toBe("Failure");
+    if (refused._tag === "Failure") {
+      expect(refused.failure.code).toBe("rejected");
     }
     const unchanged = await Effect.runPromise(sim.adapter.getWindow(id));
     expect(unchanged?.frame.width).toBe(640);
@@ -369,11 +369,11 @@ describe("sim personalities", () => {
     const id = sim.addWindow({ width: 400, height: 300 });
     sim.scheduleIdentityReplacement(id);
     const stale = await Effect.runPromise(
-      Effect.either(sim.adapter.setWindowPosition(id, { x: 10, y: 10 })),
+      Effect.result(sim.adapter.setWindowPosition(id, { x: 10, y: 10 })),
     );
-    expect(stale._tag).toBe("Left");
-    if (stale._tag === "Left") {
-      expect(stale.left.code).toBe("stale");
+    expect(stale._tag).toBe("Failure");
+    if (stale._tag === "Failure") {
+      expect(stale.failure.code).toBe("stale");
     }
     // Replacement consumed exactly once: pid changed and stays stable after.
     const before = (await Effect.runPromise(sim.adapter.getWindow(id)))!;
@@ -710,13 +710,13 @@ describe("engine boot integration", () => {
     await Effect.runPromise(engine.start());
     for (const id of seeded) {
       await Effect.runPromise(
-        Effect.either(
+        Effect.result(
           engine.execute({ type: "moveWindowToWorkspace", windowId: id, workspace: "1" }),
         ),
       );
     }
     for (let pass = 0; pass < 2; pass++) {
-      await Effect.runPromise(Effect.either(engine.start()));
+      await Effect.runPromise(Effect.result(engine.start()));
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
 

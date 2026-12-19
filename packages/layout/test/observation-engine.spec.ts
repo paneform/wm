@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { Effect, Stream } from "effect";
+import { Effect, Queue, Stream } from "effect";
 import { createEngine } from "../src/engine.ts";
 import { contextFingerprint } from "../src/learn.ts";
 import {
@@ -59,10 +59,11 @@ const createTestStore = (
   const store: ObservationStore = {
     load: () => Effect.succeed(snapshot),
     changes: () =>
-      Stream.asyncPush<ObservationSnapshot>((emit) =>
+      Stream.callback<ObservationSnapshot>((emit) =>
         Effect.acquireRelease(
           Effect.sync(() => {
-            listener = (next) => emit.single(next);
+            listener = (next) => Queue.offerUnsafe(emit, next);
+            void Promise.resolve().then(() => Queue.flushUnsafe(emit));
           }),
           () =>
             Effect.sync(() => {

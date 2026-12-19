@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { makeWindowDiagnostics } from "./helpers/window-diagnostics.ts";
-import { Cause, Effect, Exit, Fiber, Stream } from "effect";
+import { Cause, Effect, Exit, Fiber, Queue, Stream } from "effect";
 import { createEngine } from "../src/engine.ts";
 import type { Engine } from "../src/engine.ts";
 import type { Command, CommandResult, StateSnapshot } from "../src/commands.ts";
@@ -105,7 +105,7 @@ const bootstrap = async (
     failure: async (command) => {
       const exit = await Effect.runPromiseExit(engine.execute(command));
       if (Exit.isSuccess(exit)) throw new Error(`expected ${command.type} to fail`);
-      const typed = Cause.failureOption(exit.cause);
+      const typed = Cause.findErrorOption(exit.cause);
       if (typed._tag === "None") throw new Error("expected a typed CommandError");
       return { code: typed.value.code, message: typed.value.message };
     },
@@ -1225,7 +1225,7 @@ const makeGate = (): Gate => {
   ): Effect.Effect<WriteObservation, PlatformError> => {
     if (pred !== null && pred(id, op)) {
       pred = null; // ONE-SHOT: exactly one suspension per arm
-      return Effect.async<WriteObservation, PlatformError>((res) => {
+      return Effect.callback<WriteObservation, PlatformError>((res) => {
         release = () => res(run());
       });
     }
@@ -1899,7 +1899,7 @@ describe("capture-phase strictness (round 3 issue 3)", () => {
       ...inner,
       getWindow: (id: WId) =>
         blockCapture
-          ? Effect.async<import("../src/schema.ts").WindowObservation | null, PlatformError>(
+          ? Effect.callback<import("../src/schema.ts").WindowObservation | null, PlatformError>(
               (res) => {
                 resumeCapture = () => res(inner.getWindow(id));
               },
@@ -1964,7 +1964,7 @@ describe("compensation identity race (round 3 issue 4)", () => {
     const exit = await pending;
     DEADLINE.deadlineMs = 3;
     if (Exit.isSuccess(exit)) throw new Error("expected moveDirection to fail");
-    const typedFailure = Cause.failureOption(exit.cause);
+    const typedFailure = Cause.findErrorOption(exit.cause);
     const errCode = typedFailure._tag === "Some" ? typedFailure.value.code : "unknown";
     expect(["inventory_stale", "timeout"]).toContain(errCode);
 
@@ -1986,7 +1986,7 @@ describe("command waits behind blocked reconciliation (round 3 issue 6)", () => 
       ...inner,
       getWindows: () =>
         suspendGetWindows
-          ? Effect.async<
+          ? Effect.callback<
               ReadonlyArray<import("../src/schema.ts").WindowObservation>,
               PlatformError
             >((res) => {
@@ -2102,7 +2102,7 @@ describe("focused-window-first external reveal", () => {
         ...inner,
         getWindows: () =>
           blockInventory
-            ? Effect.async<
+            ? Effect.callback<
                 ReadonlyArray<import("../src/schema.ts").WindowObservation>,
                 PlatformError
               >((resume) => {
@@ -2527,12 +2527,13 @@ describe("single-consumer event subscription (final review issue 1)", () => {
       ...inner,
       // Deliberately SINGLE-consumer: a second engine subscription would
       // steal/queue events and break delivery entirely.
-      events: Stream.asyncPush<PlatformEvent>((emit) =>
+      events: Stream.callback<PlatformEvent>((emit) =>
         Effect.acquireRelease(
           Effect.sync(() => {
             active += 1;
             maxActive = Math.max(maxActive, active);
-            sink = (e: PlatformEvent) => emit.single(e);
+            sink = (e: PlatformEvent) => Queue.offerUnsafe(emit, e);
+            void Promise.resolve().then(() => Queue.flushUnsafe(emit));
           }),
           () =>
             Effect.sync(() => {

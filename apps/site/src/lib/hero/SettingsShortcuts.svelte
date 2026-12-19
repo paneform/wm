@@ -1,7 +1,7 @@
 <script lang="ts">
   import { commandPaths, type Keybinds } from "@paneform/layout";
-  import { heroKeyboardChords, keyboardKeys, type KeyboardKey } from "$lib/design/tokens.js";
-  import { configuredKeybindIssues } from "$lib/play/configured-keybinds.js";
+  import { heroKeyboardChords, keyboardKeys, type KeyboardKey } from "#lib/design/tokens.js";
+  import { configuredKeybindIssues } from "#lib/play/configured-keybinds.js";
   import KeyboardKeyFace from "./KeyboardKeyFace.svelte";
   import { HERO_WORKSPACES } from "./workspace-model.js";
 

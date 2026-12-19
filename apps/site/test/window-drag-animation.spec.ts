@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { presentWindowDrag, type DragAnimationScheduler } from "$lib/play/window-drag-animation.js";
-import type { WindowDragPreview } from "$lib/desktop/window-drag-types.js";
+import { presentWindowDrag, type DragAnimationScheduler } from "#lib/play/window-drag-animation.js";
+import type { WindowDragPreview } from "#lib/desktop/window-drag-types.js";
 import type { WindowDrag } from "@paneform/layout-browser";
 
 const gesture: WindowDrag = {

@@ -3,6 +3,10 @@
   "version": "0.1.0-alpha.0",
   "private": true,
   "type": "module",
+  "imports": {
+    "#lib": "./src/lib",
+    "#lib/*": "./src/lib/*"
+  },
   "scripts": {
     "dev": "vite dev",
     "generate:hero-snapshot": "tsx scripts/generate-hero-snapshot.ts",
@@ -17,32 +21,33 @@
     "check:docs-manifest": "svelte-kit sync && tsc --project tsconfig.docs-manifest.json",
     "pretest": "pnpm generate:hero-snapshot",
     "test": "vitest run",
-    "lint": "oxlint src scripts test vite.config.ts svelte.config.js",
-    "lint:fix": "oxlint --fix src scripts test vite.config.ts svelte.config.js",
-    "format": "oxfmt src scripts test vite.config.ts svelte.config.js vercel.json README.md package.json tsconfig.json",
-    "format:check": "oxfmt --check src scripts test vite.config.ts svelte.config.js vercel.json README.md package.json tsconfig.json"
+    "lint": "oxlint src scripts test vite.config.ts",
+    "lint:fix": "oxlint --fix src scripts test vite.config.ts",
+    "format": "oxfmt src scripts test vite.config.ts vercel.json README.md package.json tsconfig.json",
+    "format:check": "oxfmt --check src scripts test vite.config.ts vercel.json README.md package.json tsconfig.json"
   },
   "dependencies": {
-    "@fontsource-variable/inter": "5.3.0",
+    "@fontsource-variable/inter": "5.3.2",
     "@paneform/layout": "workspace:*",
     "@paneform/layout-browser": "workspace:*",
-    "effect": "3.22.1",
+    "effect": "4.2.1",
     "jsonc-parser": "3.3.1"
   },
   "devDependencies": {
-    "@sveltejs/adapter-vercel": "6.3.4",
-    "@sveltejs/kit": "^2.70.3",
-    "@sveltejs/vite-plugin-svelte": "^7.3.0",
-    "mdsvex": "^0.12.8",
-    "oxfmt": "0.65.0",
-    "oxlint": "1.80.0",
+    "@sveltejs/adapter-vercel": "7.0.5",
+    "@sveltejs/kit": "^3.5.3",
+    "@sveltejs/ts-content-mapper": "0.2.1",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "mdsvex": "^1.2.0",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0",
     "rehype-slug": "^6.0.0",
-    "shiki": "^4.4.3",
-    "svelte": "^5.57.0",
-    "svelte-check": "^4.7.6",
-    "tsx": "^4.20.5",
-    "typescript": "^6.0.3",
-    "vite": "^8.2.2",
-    "vitest": "^4.1.11"
+    "shiki": "^4.6.1",
+    "svelte": "^5.61.1",
+    "svelte-check": "^4.8.1",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
   }
 }

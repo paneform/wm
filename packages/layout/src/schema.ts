@@ -1,6 +1,9 @@
 import { Schema } from "effect";
 
-const Attempts = Schema.Number.pipe(Schema.between(1, 5), Schema.int());
+const Attempts = Schema.Finite.pipe(
+  Schema.check(Schema.isBetween({ minimum: 1, maximum: 5 })),
+  Schema.check(Schema.isInt()),
+);
 
 export interface JsonObject {
   readonly [key: string]: JsonValue;
@@ -34,36 +37,30 @@ const PlainJsonSerializableObject = Schema.declare(
   },
 );
 
-export const JsonValueSchema: Schema.Schema<JsonValue> = Schema.suspend(() =>
-  Schema.Union(
+export const JsonValueSchema: Schema.Codec<JsonValue> = Schema.suspend(() =>
+  Schema.Union([
     Schema.Null,
     Schema.Boolean,
-    Schema.JsonNumber,
+    Schema.Finite,
     Schema.String,
     Schema.Array(JsonValueSchema),
-    PlainJsonObject.pipe(
-      Schema.compose(Schema.Record({ key: Schema.String, value: JsonValueSchema })),
-    ),
-  ),
+    PlainJsonObject.pipe(Schema.decodeTo(Schema.Record(Schema.String, JsonValueSchema))),
+  ]),
 );
 
-export const JsonSerializableValueSchema: Schema.Schema<JsonSerializableValue> = Schema.suspend(
-  () =>
-    Schema.Union(
-      Schema.Null,
-      Schema.Boolean,
-      Schema.JsonNumber,
-      Schema.String,
-      Schema.Array(JsonSerializableValueSchema),
-      PlainJsonSerializableObject.pipe(
-        Schema.compose(
-          Schema.Record({
-            key: Schema.String,
-            value: Schema.Union(JsonSerializableValueSchema, Schema.Undefined),
-          }),
-        ),
+export const JsonSerializableValueSchema: Schema.Codec<JsonSerializableValue> = Schema.suspend(() =>
+  Schema.Union([
+    Schema.Null,
+    Schema.Boolean,
+    Schema.Finite,
+    Schema.String,
+    Schema.Array(JsonSerializableValueSchema),
+    PlainJsonSerializableObject.pipe(
+      Schema.decodeTo(
+        Schema.Record(Schema.String, Schema.Union([JsonSerializableValueSchema, Schema.Undefined])),
       ),
     ),
+  ]),
 );
 
 // ---------------------------------------------------------------------------
@@ -71,23 +68,23 @@ export const JsonSerializableValueSchema: Schema.Schema<JsonSerializableValue> =
 // ---------------------------------------------------------------------------
 
 export const Point = Schema.Struct({
-  x: Schema.Number,
-  y: Schema.Number,
+  x: Schema.Finite,
+  y: Schema.Finite,
 });
 export interface Point extends Schema.Schema.Type<typeof Point> {}
 
 export const Size = Schema.Struct({
-  width: Schema.Number,
-  height: Schema.Number,
+  width: Schema.Finite,
+  height: Schema.Finite,
 });
 export interface Size extends Schema.Schema.Type<typeof Size> {}
 
 /** Canonical OS space: top-left of primary display origin, y-down, integer points. */
 export const Frame = Schema.Struct({
-  x: Schema.Number,
-  y: Schema.Number,
-  width: Schema.Number,
-  height: Schema.Number,
+  x: Schema.Finite,
+  y: Schema.Finite,
+  width: Schema.Finite,
+  height: Schema.Finite,
 });
 export interface Frame extends Schema.Schema.Type<typeof Frame> {}
 
@@ -104,7 +101,7 @@ export const DisplayObservation = Schema.Struct({
   nativeId: Schema.optional(Schema.String),
   frame: Frame,
   workArea: Frame,
-  scale: Schema.Number,
+  scale: Schema.Finite,
   primary: Schema.Boolean,
 });
 export interface DisplayObservation extends Schema.Schema.Type<typeof DisplayObservation> {}
@@ -114,14 +111,14 @@ export const TopologyObservation = Schema.Struct({
 });
 export interface TopologyObservation extends Schema.Schema.Type<typeof TopologyObservation> {}
 
-export const CapabilityState = Schema.Literal("unknown", "supported", "fixed", "inconclusive");
+export const CapabilityState = Schema.Literals(["unknown", "supported", "fixed", "inconclusive"]);
 export type CapabilityState = typeof CapabilityState.Type;
 
-export const EvidenceSource = Schema.Literal(
+export const EvidenceSource = Schema.Literals([
   "platform_report",
   "behavioral_probe",
   "geometry_operation",
-);
+]);
 export type EvidenceSource = typeof EvidenceSource.Type;
 
 export const Capabilities = Schema.Struct({
@@ -133,10 +130,10 @@ export const Capabilities = Schema.Struct({
 export interface Capabilities extends Schema.Schema.Type<typeof Capabilities> {}
 
 export const Constraints = Schema.Struct({
-  minWidth: Schema.optional(Schema.Number),
-  maxWidth: Schema.optional(Schema.Number),
-  minHeight: Schema.optional(Schema.Number),
-  maxHeight: Schema.optional(Schema.Number),
+  minWidth: Schema.optional(Schema.Finite),
+  maxWidth: Schema.optional(Schema.Finite),
+  minHeight: Schema.optional(Schema.Finite),
+  maxHeight: Schema.optional(Schema.Finite),
 });
 export interface Constraints extends Schema.Schema.Type<typeof Constraints> {}
 
@@ -149,7 +146,7 @@ export interface WindowIdentity extends Schema.Schema.Type<typeof WindowIdentity
 
 export const WindowObservation = Schema.Struct({
   ...WindowIdentity.fields,
-  pid: Schema.Number,
+  pid: Schema.Finite,
   /** Opaque lifetime token; changes when a native handle or process is reused. */
   instanceId: Schema.optional(Schema.String),
   bundleId: Schema.optional(Schema.String),
@@ -181,21 +178,21 @@ export const sameWindowInstance = (a: WindowObservation, b: WindowObservation): 
     ? a.instanceId === b.instanceId
     : a.role === b.role && a.bundleId === b.bundleId && a.executablePath === b.executablePath);
 
-export const WindowClass = Schema.Literal("normal", "transient", "system", "uncertain");
+export const WindowClass = Schema.Literals(["normal", "transient", "system", "uncertain"]);
 export type WindowClass = typeof WindowClass.Type;
 
 // ---------------------------------------------------------------------------
 // Platform write outcomes
 // ---------------------------------------------------------------------------
 
-export const WriteErrorKind = Schema.Literal(
+export const WriteErrorKind = Schema.Literals([
   "rejected",
   "not_found",
   "not_controllable",
   "stale",
   "ambiguous",
   "unresponsive",
-);
+]);
 export type WriteErrorKind = typeof WriteErrorKind.Type;
 
 /**
@@ -234,17 +231,17 @@ export const WriteObservation = Schema.Struct({
   requested: Frame,
   observed: Frame,
   stable: Schema.Boolean,
-  stableReads: Schema.optional(Schema.Number),
+  stableReads: Schema.optional(Schema.Finite),
   errorKind: Schema.optional(WriteErrorKind),
   /** Wall-clock duration of the adapter's whole write operation, in ms. */
-  durationMs: Schema.optional(Schema.Number),
+  durationMs: Schema.optional(Schema.Finite),
   /** Owning app's AX messaging was stalled at settle time — clamp-shaped
    * evidence from this write must not be learned (bean wm-ixs4). */
   appStalled: Schema.optional(Schema.Boolean),
 });
 export interface WriteObservation extends Schema.Schema.Type<typeof WriteObservation> {}
 
-export const PlatformErrorCode = Schema.Literal(
+export const PlatformErrorCode = Schema.Literals([
   "not_found",
   "not_controllable",
   "stale",
@@ -253,7 +250,7 @@ export const PlatformErrorCode = Schema.Literal(
   "unresponsive",
   "permission",
   "unavailable",
-);
+]);
 export type PlatformErrorCode = typeof PlatformErrorCode.Type;
 
 export class PlatformError extends Schema.TaggedError<PlatformError>()("PlatformError", {
@@ -265,7 +262,7 @@ export class PlatformError extends Schema.TaggedError<PlatformError>()("Platform
 // Platform events (hints; engine reconciles via snapshots)
 // ---------------------------------------------------------------------------
 
-export const PlatformEvent = Schema.Union(
+export const PlatformEvent = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("topology_changed") }),
   Schema.Struct({ kind: Schema.Literal("window_added"), window: WindowObservation }),
   Schema.Struct({
@@ -278,34 +275,35 @@ export const PlatformEvent = Schema.Union(
   Schema.Struct({ kind: Schema.Literal("focus_changed"), windowId: Schema.NullOr(Schema.String) }),
   Schema.Struct({ kind: Schema.Literal("space_changed") }),
   Schema.Struct({ kind: Schema.Literal("sleep") }),
-  Schema.Struct({ kind: Schema.Literal("wake") }),
-  /** Telemetry-only hints: an app's AX messaging started/stopped timing out. */
+  Schema.Struct({
+    kind: Schema.Literal("wake"),
+  }) /** Telemetry-only hints: an app's AX messaging started/stopped timing out. */,
   Schema.Struct({
     kind: Schema.Literal("ax_stall"),
-    pid: Schema.Number,
+    pid: Schema.Finite,
     app: Schema.optional(Schema.String),
   }),
-  Schema.Struct({ kind: Schema.Literal("ax_recover"), pid: Schema.Number }),
-);
+  Schema.Struct({ kind: Schema.Literal("ax_recover"), pid: Schema.Finite }),
+]);
 export type PlatformEvent = typeof PlatformEvent.Type;
 
 // ---------------------------------------------------------------------------
 // Geometry outcome classification
 // ---------------------------------------------------------------------------
 
-export const GeometryOutcome = Schema.Literal(
+export const GeometryOutcome = Schema.Literals([
   "exact",
   "constrained",
   "progressing",
   "stableClamp",
   "failed",
-);
+]);
 export type GeometryOutcome = typeof GeometryOutcome.Type;
 
 export const GeometryRequest = Schema.Struct({
   windowId: Schema.String,
   frame: Frame,
-  tolerance: Schema.optional(Schema.Number),
+  tolerance: Schema.optional(Schema.Finite),
   attempts: Schema.optional(Attempts),
   acceptance: Schema.optional(Schema.Literal("parkingStablePositionClamp")),
 });

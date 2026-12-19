@@ -25,7 +25,7 @@ import { classify, type WorkspaceMode, type World } from "./world.js";
 // Error codes (closed union per domain-schema.md)
 // ---------------------------------------------------------------------------
 
-export const CommandErrorCode = Schema.Literal(
+export const CommandErrorCode = Schema.Literals([
   "invalid_request",
   "window_not_found",
   "workspace_not_found",
@@ -41,7 +41,7 @@ export const CommandErrorCode = Schema.Literal(
   "timeout",
   "config_invalid",
   "internal_error",
-);
+]);
 export type CommandErrorCode = typeof CommandErrorCode.Type;
 
 export class CommandError extends Schema.TaggedError<CommandError>()("CommandError", {
@@ -53,22 +53,26 @@ export class CommandError extends Schema.TaggedError<CommandError>()("CommandErr
 // Commands
 // ---------------------------------------------------------------------------
 
-const WorkspaceModeSchema = Schema.Literal("bsp", "floating");
+const WorkspaceModeSchema = Schema.Literals(["bsp", "floating"]);
 
-const PointStruct = Schema.Struct({ x: Schema.Number, y: Schema.Number });
-const SizeStruct = Schema.Struct({ width: Schema.Number, height: Schema.Number });
+const PointStruct = Schema.Struct({ x: Schema.Finite, y: Schema.Finite });
+const SizeStruct = Schema.Struct({ width: Schema.Finite, height: Schema.Finite });
 
-export const Command = Schema.Union(
+export const Command = Schema.Union([
   Schema.Struct({ type: Schema.Literal("getState") }),
   Schema.Struct({ type: Schema.Literal("getWindows") }),
   Schema.Struct({
     type: Schema.Literal("getWindow"),
     windowId: Schema.optional(Schema.String),
-    pid: Schema.optional(Schema.Int.pipe(Schema.between(1, 2147483647))),
+    pid: Schema.optional(
+      Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 2147483647 }))),
+    ),
   }).pipe(
-    Schema.filter((command) => command.pid === undefined || command.windowId === undefined, {
-      message: () => "observe accepts either a window ID or a PID, not both",
-    }),
+    Schema.check(
+      Schema.makeFilter((command) => command.pid === undefined || command.windowId === undefined, {
+        message: "observe accepts either a window ID or a PID, not both",
+      }),
+    ),
   ),
   Schema.Struct({ type: Schema.Literal("getDisplays") }),
   Schema.Struct({ type: Schema.Literal("getWorkspaces") }),
@@ -79,7 +83,7 @@ export const Command = Schema.Union(
     type: Schema.Literal("setWindowFrame"),
     windowId: Schema.optional(Schema.String),
     frame: Frame,
-    tolerance: Schema.optional(Schema.Number),
+    tolerance: Schema.optional(Schema.Finite),
   }),
   Schema.Struct({
     type: Schema.Literal("moveWindow"),
@@ -122,8 +126,7 @@ export const Command = Schema.Union(
   Schema.Struct({ type: Schema.Literal("retile"), workspace: Schema.optional(Schema.String) }),
   Schema.Struct({ type: Schema.Literal("reconcile") }),
   Schema.Struct({ type: Schema.Literal("pause") }),
-  Schema.Struct({ type: Schema.Literal("resume") }),
-  // skhd hotkey parity (bean wm-pmys): focused/focused-relative mutations the
+  Schema.Struct({ type: Schema.Literal("resume") }), // skhd hotkey parity (bean wm-pmys): focused/focused-relative mutations the
   // engine resolves against committed observations — the CLI only maps syntax.
   Schema.Struct({ type: Schema.Literal("togglePause") }),
   Schema.Struct({ type: Schema.Literal("moveFocusedWorkspaceToNextDisplay") }),
@@ -132,13 +135,13 @@ export const Command = Schema.Union(
   Schema.Struct({ type: Schema.Literal("validateConfig") }),
   Schema.Struct({
     type: Schema.Literal("reloadConfig"),
-    mode: Schema.optional(Schema.Literal("delta", "full")),
+    mode: Schema.optional(Schema.Literals(["delta", "full"])),
   }),
   Schema.Struct({
     type: Schema.Literal("subscribe"),
     topics: Schema.optional(Schema.Array(Schema.String)),
   }),
-);
+]);
 export type Command = typeof Command.Type;
 
 /** Idempotent intents safe to coalesce while pending share a receipt.
@@ -179,7 +182,7 @@ export function isAllowedWhenPaused(command: Command): boolean {
 
 export const ManagedWindowSnapshot = Schema.Struct({
   ...WindowIdentity.fields,
-  pid: Schema.Number,
+  pid: Schema.Finite,
   bundleId: Schema.optional(Schema.String),
   executablePath: Schema.optional(Schema.String),
   classification: Schema.String,
@@ -223,20 +226,20 @@ export interface BspSplitSnapshot {
 
 export type BspTreeSnapshot = BspLeafSnapshot | BspSplitSnapshot;
 
-export const BspTreeSnapshotSchema: Schema.Schema<BspTreeSnapshot> = Schema.suspend(() =>
-  Schema.Union(
+export const BspTreeSnapshotSchema: Schema.Codec<BspTreeSnapshot> = Schema.suspend(() =>
+  Schema.Union([
     Schema.Struct({
       kind: Schema.Literal("leaf"),
       windowId: Schema.String,
     }),
     Schema.Struct({
       kind: Schema.Literal("split"),
-      axis: Schema.Literal("vertical", "horizontal"),
-      ratio: Schema.Number,
+      axis: Schema.Literals(["vertical", "horizontal"]),
+      ratio: Schema.Finite,
       first: BspTreeSnapshotSchema,
       second: BspTreeSnapshotSchema,
     }),
-  ),
+  ]),
 );
 
 export const WorkspaceSnapshot = Schema.Struct({
@@ -270,17 +273,17 @@ interface WorkspaceSnapshotBuilder {
 export const PendingTransactionSnapshot = Schema.Struct({
   id: Schema.String,
   coalesceKey: Schema.NullOr(Schema.String),
-  submittedAt: Schema.Number,
+  submittedAt: Schema.Finite,
 });
 export interface PendingTransactionSnapshot extends Schema.Schema.Type<
   typeof PendingTransactionSnapshot
 > {}
 
-export const HealthState = Schema.Literal("healthy", "degraded", "recovering", "unhealthy");
+export const HealthState = Schema.Literals(["healthy", "degraded", "recovering", "unhealthy"]);
 export type HealthState = typeof HealthState.Type;
 
 export const StateSnapshot = Schema.Struct({
-  epoch: Schema.Number,
+  epoch: Schema.Finite,
   paused: Schema.Boolean,
   health: HealthState,
   focusedWorkspace: Schema.NullOr(Schema.String),
@@ -299,7 +302,7 @@ export const WindowListing = Schema.Struct({
 });
 export interface WindowListing extends Schema.Schema.Type<typeof WindowListing> {}
 
-export const CommandResult = Schema.Union(
+export const CommandResult = Schema.Union([
   Schema.Struct({ type: Schema.Literal("state"), snapshot: StateSnapshot }),
   Schema.Struct({
     type: Schema.Literal("windows"),
@@ -327,7 +330,7 @@ export const CommandResult = Schema.Union(
   Schema.Struct({
     type: Schema.Literal("subscribed"),
     topics: Schema.Array(Schema.String),
-    latestSeq: Schema.Number,
+    latestSeq: Schema.Finite,
   }),
   Schema.Struct({
     type: Schema.Literal("configChecked"),
@@ -339,15 +342,15 @@ export const CommandResult = Schema.Union(
     type: Schema.Literal("windowLimitsProbe"),
     windowId: Schema.String,
     identity: Schema.String,
-    target: Schema.Union(
+    target: Schema.Union([
       Schema.Struct({
         mode: Schema.Literal("parked"),
         hostDisplayId: Schema.String,
-        corner: Schema.Literal("bottomLeft", "bottomRight", "topLeft", "topRight"),
-        retainedVisibility: Schema.Struct({ horizontal: Schema.Number, vertical: Schema.Number }),
-        positionCorrection: Schema.Literal("verified", "clamped"),
+        corner: Schema.Literals(["bottomLeft", "bottomRight", "topLeft", "topRight"]),
+        retainedVisibility: Schema.Struct({ horizontal: Schema.Finite, vertical: Schema.Finite }),
+        positionCorrection: Schema.Literals(["verified", "clamped"]),
       }),
-    ),
+    ]),
     phases: Schema.Struct({
       capability: Schema.Literal("verified"),
       parking: Schema.Literal("adoptedVerified"),
@@ -362,24 +365,24 @@ export const CommandResult = Schema.Union(
     }),
     positionDiagnostics: Schema.Array(
       Schema.Struct({
-        sample: Schema.Literal(
+        sample: Schema.Literals([
           "capabilityWidth",
           "capabilityHeight",
           "minWidth",
           "minHeight",
           "maxWidth",
           "maxHeight",
-        ),
-        correction: Schema.Literal("verified", "clamped"),
-        requestedIdealPoint: Schema.Struct({ x: Schema.Number, y: Schema.Number }),
-        observedPoint: Schema.Struct({ x: Schema.Number, y: Schema.Number }),
+        ]),
+        correction: Schema.Literals(["verified", "clamped"]),
+        requestedIdealPoint: Schema.Struct({ x: Schema.Finite, y: Schema.Finite }),
+        observedPoint: Schema.Struct({ x: Schema.Finite, y: Schema.Finite }),
         idealRetainedVisibility: Schema.Struct({
-          horizontal: Schema.Number,
-          vertical: Schema.Number,
+          horizontal: Schema.Finite,
+          vertical: Schema.Finite,
         }),
         actualRetainedVisibility: Schema.Struct({
-          horizontal: Schema.Number,
-          vertical: Schema.Number,
+          horizontal: Schema.Finite,
+          vertical: Schema.Finite,
         }),
       }),
     ),
@@ -387,30 +390,30 @@ export const CommandResult = Schema.Union(
     restoredFrame: Frame,
     restoreStatus: Schema.Literal("verifiedExact"),
     testedRanges: Schema.Struct({
-      width: Schema.Struct({ min: Schema.Number, max: Schema.Number }),
-      height: Schema.Struct({ min: Schema.Number, max: Schema.Number }),
+      width: Schema.Struct({ min: Schema.Finite, max: Schema.Finite }),
+      height: Schema.Struct({ min: Schema.Finite, max: Schema.Finite }),
     }),
     findings: Schema.Struct({
-      minWidth: Schema.Union(
-        Schema.Struct({ kind: Schema.Literal("exact"), value: Schema.Number }),
-        Schema.Struct({ kind: Schema.Literal("noClampDownTo"), value: Schema.Number }),
-      ),
-      minHeight: Schema.Union(
-        Schema.Struct({ kind: Schema.Literal("exact"), value: Schema.Number }),
-        Schema.Struct({ kind: Schema.Literal("noClampDownTo"), value: Schema.Number }),
-      ),
-      maxWidth: Schema.Union(
-        Schema.Struct({ kind: Schema.Literal("exact"), value: Schema.Number }),
-        Schema.Struct({ kind: Schema.Literal("noClampThrough"), value: Schema.Number }),
-      ),
-      maxHeight: Schema.Union(
-        Schema.Struct({ kind: Schema.Literal("exact"), value: Schema.Number }),
-        Schema.Struct({ kind: Schema.Literal("noClampThrough"), value: Schema.Number }),
-      ),
+      minWidth: Schema.Union([
+        Schema.Struct({ kind: Schema.Literal("exact"), value: Schema.Finite }),
+        Schema.Struct({ kind: Schema.Literal("noClampDownTo"), value: Schema.Finite }),
+      ]),
+      minHeight: Schema.Union([
+        Schema.Struct({ kind: Schema.Literal("exact"), value: Schema.Finite }),
+        Schema.Struct({ kind: Schema.Literal("noClampDownTo"), value: Schema.Finite }),
+      ]),
+      maxWidth: Schema.Union([
+        Schema.Struct({ kind: Schema.Literal("exact"), value: Schema.Finite }),
+        Schema.Struct({ kind: Schema.Literal("noClampThrough"), value: Schema.Finite }),
+      ]),
+      maxHeight: Schema.Union([
+        Schema.Struct({ kind: Schema.Literal("exact"), value: Schema.Finite }),
+        Schema.Struct({ kind: Schema.Literal("noClampThrough"), value: Schema.Finite }),
+      ]),
     }),
     profileUpdated: Schema.Boolean,
   }),
-);
+]);
 export type CommandResult = typeof CommandResult.Type;
 
 type MutableWindowIdentity = { -readonly [Field in keyof WindowIdentity]: WindowIdentity[Field] };

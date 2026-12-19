@@ -1,5 +1,5 @@
 import { Command, Frame } from "@paneform/layout";
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 import type { AddWindowSpec, SimPersonality, WebPlatformSim } from "../sim/web-platform.js";
 
 // Scenario system — docs/rewrite/web-renderer.md §UI sketch + §Implementation
@@ -192,8 +192,9 @@ export class ScenarioRunner {
   /** Deep-substitute "@w:<ref>" strings inside a command template. */
   private substitute(command: Command): Command {
     const substituted = JSON.parse(JSON.stringify(command), (_key, value: JsonValue) => {
-      if (Schema.is(Schema.String)(value) && value.startsWith(REF_PREFIX)) {
-        return this.require(value.slice(REF_PREFIX.length));
+      const text = Schema.decodeUnknownOption(Schema.String)(value);
+      if (Option.isSome(text) && text.value.startsWith(REF_PREFIX)) {
+        return this.require(text.value.slice(REF_PREFIX.length));
       }
       return value;
     });
@@ -221,7 +222,7 @@ interface RecordingStore {
 }
 
 const SimPersonalitySchema = Schema.Struct({
-  kind: Schema.Literal(
+  kind: Schema.Literals([
     "normal",
     "minMaxClamp",
     "workAreaClamp",
@@ -230,30 +231,30 @@ const SimPersonalitySchema = Schema.Struct({
     "slowAnimated",
     "fixedSize",
     "unmovable",
-  ),
+  ]),
   constraints: Schema.optional(
     Schema.Struct({
-      minWidth: Schema.optional(Schema.Number),
-      maxWidth: Schema.optional(Schema.Number),
-      minHeight: Schema.optional(Schema.Number),
-      maxHeight: Schema.optional(Schema.Number),
+      minWidth: Schema.optional(Schema.Finite),
+      maxWidth: Schema.optional(Schema.Finite),
+      minHeight: Schema.optional(Schema.Finite),
+      maxHeight: Schema.optional(Schema.Finite),
     }),
   ),
-  anchor: Schema.optional(Schema.Literal("topleft", "center")),
-  animationFraction: Schema.optional(Schema.Number),
+  anchor: Schema.optional(Schema.Literals(["topleft", "center"])),
+  animationFraction: Schema.optional(Schema.Finite),
 });
 
-const ScenarioOpSchema = Schema.Union(
+const ScenarioOpSchema = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("addWindow"),
     ref: Schema.String,
     title: Schema.optional(Schema.String),
     bundleId: Schema.optional(Schema.String),
     display: Schema.optional(Schema.String),
-    x: Schema.optional(Schema.Number),
-    y: Schema.optional(Schema.Number),
-    width: Schema.Number,
-    height: Schema.Number,
+    x: Schema.optional(Schema.Finite),
+    y: Schema.optional(Schema.Finite),
+    width: Schema.Finite,
+    height: Schema.Finite,
     personality: Schema.optional(SimPersonalitySchema),
   }),
   Schema.Struct({ kind: Schema.Literal("removeWindow"), ref: Schema.String }),
@@ -262,17 +263,17 @@ const ScenarioOpSchema = Schema.Union(
   Schema.Struct({
     kind: Schema.Literal("driftWindow"),
     ref: Schema.String,
-    dx: Schema.Number,
-    dy: Schema.Number,
+    dx: Schema.Finite,
+    dy: Schema.Finite,
   }),
   Schema.Struct({
     kind: Schema.Literal("nudgeWindow"),
     ref: Schema.String,
     frame: Schema.Struct({
-      x: Schema.optionalWith(Schema.Number, { exact: true }),
-      y: Schema.optionalWith(Schema.Number, { exact: true }),
-      width: Schema.optionalWith(Schema.Number, { exact: true }),
-      height: Schema.optionalWith(Schema.Number, { exact: true }),
+      x: Schema.optionalKey(Schema.Finite),
+      y: Schema.optionalKey(Schema.Finite),
+      width: Schema.optionalKey(Schema.Finite),
+      height: Schema.optionalKey(Schema.Finite),
     }),
   }),
   Schema.Struct({ kind: Schema.Literal("disconnectDisplay"), display: Schema.String }),
@@ -281,7 +282,7 @@ const ScenarioOpSchema = Schema.Union(
     id: Schema.String,
     frame: Frame,
     workArea: Frame,
-    scale: Schema.Number,
+    scale: Schema.Finite,
     primary: Schema.Boolean,
   }),
   Schema.Struct({
@@ -292,22 +293,19 @@ const ScenarioOpSchema = Schema.Union(
   Schema.Struct({
     kind: Schema.Literal("setVisibility"),
     display: Schema.String,
-    horizontal: Schema.Number,
-    vertical: Schema.Number,
+    horizontal: Schema.Finite,
+    vertical: Schema.Finite,
   }),
   Schema.Struct({ kind: Schema.Literal("command"), command: Command }),
-);
+]);
 
-const RecordedEntrySchema = Schema.Union(
-  Schema.Struct({ t: Schema.Number, kind: Schema.Literal("scenario"), scenarioId: Schema.String }),
-  Schema.Struct({ t: Schema.Number, kind: Schema.Literal("op"), op: ScenarioOpSchema }),
-  Schema.Struct({ t: Schema.Number, kind: Schema.Literal("command"), command: Command }),
-);
+const RecordedEntrySchema = Schema.Union([
+  Schema.Struct({ t: Schema.Finite, kind: Schema.Literal("scenario"), scenarioId: Schema.String }),
+  Schema.Struct({ t: Schema.Finite, kind: Schema.Literal("op"), op: ScenarioOpSchema }),
+  Schema.Struct({ t: Schema.Finite, kind: Schema.Literal("command"), command: Command }),
+]);
 
-const RawRecordingsSchema = Schema.Record({
-  key: Schema.String,
-  value: Schema.Unknown,
-});
+const RawRecordingsSchema = Schema.Record(Schema.String, Schema.Unknown);
 
 const RecordedEntriesSchema = Schema.Array(RecordedEntrySchema);
 
@@ -376,10 +374,10 @@ export class ScenarioRecorder {
 function loadRecordings(): RecordingStore {
   const recordings: RecordingStore = {};
   for (const [name, rawEntries] of Object.entries(loadRawRecordings())) {
-    const result = Schema.decodeUnknownEither(RecordedEntriesSchema, {
+    const result = Schema.decodeUnknownResult(RecordedEntriesSchema, {
       onExcessProperty: "error",
     })(rawEntries);
-    if (result._tag === "Right") recordings[name] = [...result.right];
+    if (result._tag === "Success") recordings[name] = [...result.success];
   }
   return recordings;
 }

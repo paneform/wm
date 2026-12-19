@@ -5,9 +5,9 @@ import {
   keyboardKeys,
   primaryKeyboardChord,
   tokens,
-} from "$lib/design/tokens.js";
-import { shortcutReadoutKeyIds, sortShortcutKeys } from "$lib/hero/shortcut-key-order.js";
-import { HERO_WORKSPACES } from "$lib/hero/workspace-model.js";
+} from "#lib/design/tokens.js";
+import { shortcutReadoutKeyIds, sortShortcutKeys } from "#lib/hero/shortcut-key-order.js";
+import { HERO_WORKSPACES } from "#lib/hero/workspace-model.js";
 
 describe("canonical keyboard model", () => {
   it("orders shortcut keys independently of press order", () => {

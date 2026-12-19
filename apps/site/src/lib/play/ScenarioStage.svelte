@@ -2,17 +2,17 @@
   import type { Keybinds } from "@paneform/layout";
   import type { Presentation, SimulationState, WindowDrag } from "@paneform/layout-browser";
   import { onMount } from "svelte";
-  import DesktopDisplay from "$lib/desktop/DesktopDisplay.svelte";
-  import DesktopDock from "$lib/desktop/DesktopDock.svelte";
-  import DesktopTopBar from "$lib/desktop/DesktopTopBar.svelte";
-  import Laptop from "$lib/desktop/Laptop.svelte";
-  import WindowSurface from "$lib/desktop/WindowSurface.svelte";
-  import type { AppIcon, DockItem, Frame, SurfaceWindow } from "$lib/desktop/desktop-model.js";
-  import type { SurfaceDragPreview, SurfaceWindowDrag, WindowDragPreview } from "$lib/desktop/window-drag-types.js";
-  import { HERO_APPS } from "$lib/hero/hero-model.js";
-  import Keyboard from "$lib/hero/Keyboard.svelte";
-  import SettingsShortcuts from "$lib/hero/SettingsShortcuts.svelte";
-  import type { KeyboardController } from "$lib/hero/keyboard-controller.js";
+  import DesktopDisplay from "#lib/desktop/DesktopDisplay.svelte";
+  import DesktopDock from "#lib/desktop/DesktopDock.svelte";
+  import DesktopTopBar from "#lib/desktop/DesktopTopBar.svelte";
+  import Laptop from "#lib/desktop/Laptop.svelte";
+  import WindowSurface from "#lib/desktop/WindowSurface.svelte";
+  import type { AppIcon, DockItem, Frame, SurfaceWindow } from "#lib/desktop/desktop-model.js";
+  import type { SurfaceDragPreview, SurfaceWindowDrag, WindowDragPreview } from "#lib/desktop/window-drag-types.js";
+  import { HERO_APPS } from "#lib/hero/hero-model.js";
+  import Keyboard from "#lib/hero/Keyboard.svelte";
+  import SettingsShortcuts from "#lib/hero/SettingsShortcuts.svelte";
+  import type { KeyboardController } from "#lib/hero/keyboard-controller.js";
   import DragPointer from "./DragPointer.svelte";
   import { windowsForDisplay } from "./projection.js";
 

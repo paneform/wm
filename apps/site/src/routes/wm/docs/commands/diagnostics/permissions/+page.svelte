@@ -6,4 +6,4 @@
 <h2 id="request">Request</h2><p>Run <code>wm permissions request</code> to request access. Add <code>--open-settings</code> to open settings for permissions that still need approval.</p>
 <h2 id="sample">Sample run</h2><DoctorTranscript />
 <h2 id="related">Related</h2><div class="related"><a href="/wm/docs/getting-started/">Installation<small>Set up and verify the service</small></a></div>
-<script lang="ts">import DoctorTranscript from "$lib/docs/DoctorTranscript.svelte";</script>
+<script lang="ts">import DoctorTranscript from "#lib/docs/DoctorTranscript.svelte";</script>

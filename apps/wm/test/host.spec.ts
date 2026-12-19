@@ -139,7 +139,7 @@ describe("createFileConfigSource", () => {
     await new Promise((r) => setTimeout(r, 20));
     fs.writeFileSync(file, '{ "gap": 12 }\n');
     await new Promise((r) => setTimeout(r, 400));
-    await Effect.runPromise(fiber.await.pipe(Effect.orDie));
+    await Effect.runPromise(Fiber.await(fiber).pipe(Effect.orDie));
     expect(changes).toBe(1);
     expect(await Effect.runPromise(source.load())).toEqual({ gap: 12 });
 
@@ -192,10 +192,10 @@ describe("file observation store", () => {
     );
 
     const conflict = await Effect.runPromise(
-      Effect.either(store.save(initial.revision, documentWithMaximum(800))),
+      Effect.result(store.save(initial.revision, documentWithMaximum(800))),
     );
-    expect(conflict._tag).toBe("Left");
-    if (conflict._tag === "Left") expect(conflict.left.code).toBe("conflict");
+    expect(conflict._tag).toBe("Failure");
+    if (conflict._tag === "Failure") expect(conflict.failure.code).toBe("conflict");
     expect(saved.revision).not.toBe(initial.revision);
     fs.rmSync(directory, { recursive: true, force: true });
   });
@@ -259,11 +259,11 @@ describe("file observation store", () => {
     fs.writeFileSync(`${file}.lock`, "other writer\n", { mode: 0o600 });
 
     const result = await Effect.runPromise(
-      Effect.either(store.save(initial.revision, documentWithMaximum(723))),
+      Effect.result(store.save(initial.revision, documentWithMaximum(723))),
     );
 
-    expect(result._tag).toBe("Left");
-    if (result._tag === "Left") expect(result.left.code).toBe("busy");
+    expect(result._tag).toBe("Failure");
+    if (result._tag === "Failure") expect(result.failure.code).toBe("busy");
     fs.rmSync(directory, { recursive: true, force: true });
   });
 

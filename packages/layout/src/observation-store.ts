@@ -92,13 +92,15 @@ export type ObservationJson =
   | { readonly [key: string]: ObservationJson };
 
 const NonEmptyString = Schema.String.pipe(
-  Schema.filter((value) => value.length > 0 && !value.includes("\u0000")),
+  Schema.check(Schema.makeFilter((value) => value.length > 0 && !value.includes("\u0000"))),
 );
-const FinitePositive = Schema.Number.pipe(
-  Schema.filter((value) => Number.isFinite(value) && value > 0 && value <= 1_000_000),
+const FinitePositive = Schema.Finite.pipe(
+  Schema.check(
+    Schema.makeFilter((value) => Number.isFinite(value) && value > 0 && value <= 1_000_000),
+  ),
 );
-const NonNegativeInteger = Schema.Number.pipe(
-  Schema.filter((value) => Number.isSafeInteger(value) && value >= 0),
+const NonNegativeInteger = Schema.Finite.pipe(
+  Schema.check(Schema.makeFilter((value) => Number.isSafeInteger(value) && value >= 0)),
 );
 const ProfileKeySchema = Schema.Struct({
   application: NonEmptyString,
@@ -116,15 +118,23 @@ const ProfileSchema = Schema.Struct({
   key: ProfileKeySchema,
   constraints: ConstraintsSchema,
   sampleCount: NonNegativeInteger,
-  confidence: Schema.Literal("tentative", "learned", "strong"),
+  confidence: Schema.Literals(["tentative", "learned", "strong"]),
   correctiveAttemptCount: NonNegativeInteger,
   cooperative: Schema.Boolean,
 });
 const SamplesSchema = Schema.Struct({
-  "width:min": Schema.optional(Schema.Array(FinitePositive).pipe(Schema.maxItems(16))),
-  "width:max": Schema.optional(Schema.Array(FinitePositive).pipe(Schema.maxItems(16))),
-  "height:min": Schema.optional(Schema.Array(FinitePositive).pipe(Schema.maxItems(16))),
-  "height:max": Schema.optional(Schema.Array(FinitePositive).pipe(Schema.maxItems(16))),
+  "width:min": Schema.optional(
+    Schema.Array(FinitePositive).pipe(Schema.check(Schema.isMaxLength(16))),
+  ),
+  "width:max": Schema.optional(
+    Schema.Array(FinitePositive).pipe(Schema.check(Schema.isMaxLength(16))),
+  ),
+  "height:min": Schema.optional(
+    Schema.Array(FinitePositive).pipe(Schema.check(Schema.isMaxLength(16))),
+  ),
+  "height:max": Schema.optional(
+    Schema.Array(FinitePositive).pipe(Schema.check(Schema.isMaxLength(16))),
+  ),
 });
 const StoredWorkspaceEntrySchema = Schema.Struct({
   name: NonEmptyString,
@@ -133,13 +143,15 @@ const StoredWorkspaceEntrySchema = Schema.Struct({
 });
 const WorkspacePersistentStateSchema = Schema.Struct({
   focusedWorkspace: Schema.NullOr(NonEmptyString),
-  workspaces: Schema.Array(StoredWorkspaceEntrySchema).pipe(Schema.maxItems(10_000)),
+  workspaces: Schema.Array(StoredWorkspaceEntrySchema).pipe(
+    Schema.check(Schema.isMaxLength(10_000)),
+  ),
 });
 const ObservationDocumentSchema = Schema.Struct({
-  schemaVersion: Schema.Literal(OBSERVATION_SCHEMA_VERSION, OBSERVATION_SCHEMA_VERSION_V1),
-  profiles: Schema.Array(ProfileSchema).pipe(Schema.maxItems(10_000)),
+  schemaVersion: Schema.Literals([OBSERVATION_SCHEMA_VERSION, OBSERVATION_SCHEMA_VERSION_V1]),
+  profiles: Schema.Array(ProfileSchema).pipe(Schema.check(Schema.isMaxLength(10_000))),
   pending: Schema.Array(Schema.Struct({ key: ProfileKeySchema, samples: SamplesSchema })).pipe(
-    Schema.maxItems(10_000),
+    Schema.check(Schema.isMaxLength(10_000)),
   ),
   // Deliberately untyped here: an invalid section is dropped by
   // decodeWorkspacePersistentState instead of failing the whole document.

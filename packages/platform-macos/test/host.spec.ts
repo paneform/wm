@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { makeWindowDiagnostics } from "../../layout/test/helpers/window-diagnostics.ts";
-import { Either, Effect, Exit, Fiber, Stream } from "effect";
+import { Cause, Option, Result, Effect, Exit, Fiber, Stream } from "effect";
 import { PassThrough } from "node:stream";
 import { createMacOsSidecarAdapter } from "../src/host.ts";
 import { decodePlatformEvent } from "../src/protocol.ts";
@@ -139,7 +139,7 @@ describe("MacOsSidecarAdapter permission ops", () => {
       closedWindowIds: ["closed"],
     });
     expect(
-      Either.getOrThrow(
+      Result.getOrThrow(
         decodePlatformEvent({ ev: "window_removed", windowId: "closed", closed: true }),
       ),
     ).toEqual({ kind: "window_removed", windowId: "closed", closed: true });
@@ -165,8 +165,8 @@ describe("MacOsSidecarAdapter permission ops", () => {
       "native-session:1",
     );
     fake.overrides.set("getWindows", (reqId) => ({ reqId, error: { code: "unavailable" } }));
-    const failed = await Effect.runPromise(Effect.either(adapter.getWindowInventory!()));
-    expect(Either.isLeft(failed) && failed.left.code).toBe("unavailable");
+    const failed = await Effect.runPromise(Effect.result(adapter.getWindowInventory!()));
+    expect(Result.isFailure(failed) && failed.failure.code).toBe("unavailable");
     adapter.stop();
   });
 
@@ -269,7 +269,7 @@ describe("MacOsSidecarAdapter permission ops", () => {
         Effect.runPromise(Fiber.interrupt(fiber)),
         new Promise((_, reject) => setTimeout(() => reject(new Error("interrupt timed out")), 250)),
       ]),
-    ).resolves.toBeDefined();
+    ).resolves.toBeUndefined();
     adapter.stop();
   });
 
@@ -517,8 +517,8 @@ describe("MacOsSidecarAdapter permission ops", () => {
     const exit = await Effect.runPromiseExit(adapter.permissionsStatus());
     expect(Exit.isFailure(exit)).toBe(true);
     if (Exit.isFailure(exit)) {
-      const failure = exit.cause;
-      expect(String(failure)).toContain("unavailable");
+      const failure = Cause.findErrorOption(exit.cause);
+      expect(Option.isSome(failure) && failure.value.code).toBe("unavailable");
     }
     await new Promise((r) => setTimeout(r, 10));
     expect(issues.join("\n")).toContain("invalid permissionsStatus result");
@@ -537,7 +537,9 @@ describe("MacOsSidecarAdapter permission ops", () => {
     const exit = await Effect.runPromiseExit(adapter.requestPermissions());
     expect(Exit.isFailure(exit)).toBe(true);
     if (Exit.isFailure(exit)) {
-      expect(String(exit.cause)).toContain("permission");
+      const failure = Cause.findErrorOption(exit.cause);
+      expect(Option.isSome(failure) && failure.value.code).toBe("permission");
+      if (Option.isSome(failure)) expect(failure.value.detail).toBe("prompt refused");
     }
     adapter.stop();
   });
@@ -637,16 +639,16 @@ describe("MacOsSidecarAdapter geometry wire shape", () => {
 describe("platform event decoding", () => {
   test("ax_stall and ax_recover decode to engine telemetry events", () => {
     const stall = decodePlatformEvent({ ev: "ax_stall", pid: 4483, app: "zen" });
-    expect(Either.isRight(stall)).toBe(true);
-    if (Either.isRight(stall)) {
-      expect(stall.right).toEqual({ kind: "ax_stall", pid: 4483, app: "zen" });
+    expect(Result.isSuccess(stall)).toBe(true);
+    if (Result.isSuccess(stall)) {
+      expect(stall.success).toEqual({ kind: "ax_stall", pid: 4483, app: "zen" });
     }
     const recover = decodePlatformEvent({ ev: "ax_recover", pid: 4483 });
-    expect(Either.isRight(recover)).toBe(true);
-    if (Either.isRight(recover)) {
-      expect(recover.right).toEqual({ kind: "ax_recover", pid: 4483 });
+    expect(Result.isSuccess(recover)).toBe(true);
+    if (Result.isSuccess(recover)) {
+      expect(recover.success).toEqual({ kind: "ax_recover", pid: 4483 });
     }
     const invalid = decodePlatformEvent({ ev: "ax_stall", app: "zen" });
-    expect(Either.isLeft(invalid)).toBe(true);
+    expect(Result.isFailure(invalid)).toBe(true);
   });
 });

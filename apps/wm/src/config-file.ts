@@ -1,4 +1,4 @@
-import { Effect, Stream } from "effect";
+import { Effect, Queue, Stream } from "effect";
 import type { Config, ConfigInvalidError, ConfigSource } from "@paneform/layout";
 import * as fs from "node:fs";
 
@@ -59,7 +59,7 @@ export function createFileConfigSource(
       Effect.sync(() => JSON.parse(stripJsonc(fs.readFileSync(path, "utf8") as string))),
     ...(prepare === undefined ? {} : { prepare }),
     changes: () =>
-      Stream.asyncPush<void>((emit) =>
+      Stream.callback<void>((emit) =>
         Effect.acquireRelease(
           Effect.sync(() => {
             let timer: ReturnType<typeof setTimeout> | null = null;
@@ -67,7 +67,8 @@ export function createFileConfigSource(
               if (timer !== null) clearTimeout(timer);
               timer = setTimeout(() => {
                 timer = null;
-                emit.single(undefined);
+                Queue.offerUnsafe(emit, undefined);
+                void Promise.resolve().then(() => Queue.flushUnsafe(emit));
               }, DEBOUNCE_MS);
             };
             const watcher = fs.watch(path, schedule);

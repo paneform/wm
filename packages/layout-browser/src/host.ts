@@ -97,7 +97,7 @@ export function mountLayoutRenderer(
   const recorder = new ScenarioRecorder();
 
   const reconcileScenario = async (): Promise<void> => {
-    await Effect.runPromise(Effect.either(engine.reconcile())).catch(() => {});
+    await Effect.runPromise(Effect.result(engine.reconcile())).catch(() => {});
     await requestRefresh();
   };
 

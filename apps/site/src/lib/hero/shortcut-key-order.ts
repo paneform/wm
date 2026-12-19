@@ -1,4 +1,4 @@
-import type { KeyboardChord, KeyboardKey, KeyboardKeyId } from "$lib/design/tokens.js";
+import type { KeyboardChord, KeyboardKey, KeyboardKeyId } from "#lib/design/tokens.js";
 
 const leadingKeyIds = [
   "lshift",

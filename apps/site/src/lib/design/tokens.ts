@@ -1,4 +1,4 @@
-import { HERO_WORKSPACES, type HeroWorkspace } from "$lib/hero/workspace-model.js";
+import { HERO_WORKSPACES, type HeroWorkspace } from "#lib/hero/workspace-model.js";
 
 export type KeyboardKeyId = string;
 

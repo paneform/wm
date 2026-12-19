@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
-  import { keyboardKeys, tokens } from "$lib/design/tokens.js";
+  import { keyboardKeys, tokens } from "#lib/design/tokens.js";
   import type { KeyboardController, KeyboardSnapshot } from "./keyboard-controller.js";
   import KeyboardKeyFace from "./KeyboardKeyFace.svelte";
 

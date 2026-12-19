@@ -7,13 +7,7 @@ import {
 } from "./command-syntax.js";
 import type { CommandErrorCode } from "./commands.js";
 import { Command } from "./commands.js";
-import {
-  isLiteral,
-  isRefinement,
-  isTypeLiteral,
-  type AST,
-  type TypeLiteral,
-} from "effect/SchemaAST";
+import { isLiteral, isObjects, isOptional, type AST, type Objects } from "effect/SchemaAST";
 import { isString } from "effect/Predicate";
 
 export interface DocumentedError {
@@ -95,9 +89,8 @@ const notesByType = new Map<string, Map<string, string>>([
 
 let fieldsCache: ReadonlyMap<string, readonly DocumentedField[]> | null = null;
 
-function typeLiteralOf(ast: AST): TypeLiteral | null {
-  if (isRefinement(ast)) return typeLiteralOf(ast.from);
-  return isTypeLiteral(ast) ? ast : null;
+function objectLiteralOf(ast: AST): Objects | null {
+  return isObjects(ast) ? ast : null;
 }
 
 const literalNameOf = (ast: AST): string | null =>
@@ -109,7 +102,7 @@ export function documentedFields(type: string): readonly DocumentedField[] {
     const map = new Map<string, readonly DocumentedField[]>();
     const union = Command.ast;
     for (const member of union._tag === "Union" ? union.types : [union]) {
-      const literal = typeLiteralOf(member);
+      const literal = objectLiteralOf(member);
       if (literal === null) continue;
       const namePs = literal.propertySignatures.find((ps) => ps.name === "type");
       const name = namePs === undefined ? null : literalNameOf(namePs.type);
@@ -120,10 +113,11 @@ export function documentedFields(type: string): readonly DocumentedField[] {
         literal.propertySignatures.map((ps) => {
           const fieldName = String(ps.name);
           const note = typeNotes.get(fieldName) ?? fieldNotes.get(fieldName) ?? "";
+          const optional = isOptional(ps.type);
           return {
             name: fieldName,
-            required: !ps.isOptional,
-            summary: `${ps.isOptional ? "Optional" : "Required"}${note === "" ? "." : ` — ${note}.`}`,
+            required: !optional,
+            summary: `${optional ? "Optional" : "Required"}${note === "" ? "." : ` — ${note}.`}`,
           };
         }),
       );

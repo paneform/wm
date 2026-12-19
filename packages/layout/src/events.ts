@@ -1,4 +1,4 @@
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Queue, Schema, Stream } from "effect";
 import { EVENT_REPLAY_BUFFER } from "./constants.js";
 import { JsonValueSchema, type JsonValue } from "./schema.js";
 
@@ -6,7 +6,7 @@ import { JsonValueSchema, type JsonValue } from "./schema.js";
 // Monotonic sequence numbers, bounded replay buffer independent of
 // subscribers. Subscribers cannot block state processing.
 
-export const DomainTopic = Schema.Literal(
+export const DomainTopic = Schema.Literals([
   "health",
   "config",
   "topology",
@@ -18,15 +18,18 @@ export const DomainTopic = Schema.Literal(
   "repair",
   "pause",
   "diagnostic",
-);
+]);
 export type DomainTopic = typeof DomainTopic.Type;
 
 export type DomainPayload = Readonly<Record<string, JsonValue>>;
 
-const DomainPayloadSchema = Schema.Record({ key: Schema.String, value: JsonValueSchema });
+const DomainPayloadSchema = Schema.Record(Schema.String, JsonValueSchema);
 
 const EventEnvelope = Schema.Struct({
-  seq: Schema.Number.pipe(Schema.int(), Schema.greaterThanOrEqualTo(1)),
+  seq: Schema.Finite.pipe(
+    Schema.check(Schema.isInt()),
+    Schema.check(Schema.isGreaterThanOrEqualTo(1)),
+  ),
   topic: DomainTopic,
   payload: DomainPayloadSchema,
 });
@@ -71,11 +74,12 @@ export const createEventBus = (replayLimit: number = EVENT_REPLAY_BUFFER): Event
       return nextSeq - 1;
     },
     events() {
-      return Stream.asyncPush<DomainEvent>((emit) =>
+      return Stream.callback<DomainEvent>((emit) =>
         Effect.acquireRelease(
           Effect.sync(() => {
             const listener = (event: DomainEvent): void => {
-              emit.single(event);
+              Queue.offerUnsafe(emit, event);
+              void Promise.resolve().then(() => Queue.flushUnsafe(emit));
             };
             listeners.add(listener);
             return listener;

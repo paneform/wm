@@ -5,7 +5,7 @@ import {
   createWindowDragCapture,
   finishWindowDragCapture,
   updateWindowDragCapture,
-} from "$lib/desktop/window-drag-capture.js";
+} from "#lib/desktop/window-drag-capture.js";
 
 const viewport = { x: 100, y: 200, width: 1_000, height: 500 };
 const bounds = { left: 10, top: 20, width: 500, height: 250 };

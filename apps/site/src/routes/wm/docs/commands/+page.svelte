@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { commandNavigation } from "$lib/docs/navigation.js";
-  import CommandNavigation from "$lib/docs/CommandNavigation.svelte";
+  import { commandNavigation } from "#lib/docs/navigation.js";
+  import CommandNavigation from "#lib/docs/CommandNavigation.svelte";
 </script>
 <p class="docs-breadcrumb">Docs / Commands</p><h1>Commands</h1>
 <p class="lede">This listing is generated from the layout package’s command grammar. Each form links to its reference page.</p>

@@ -87,7 +87,7 @@ export const createTransactionQueue = (deps: {
   let processing = false;
   const keyCounts = new Map<string, number>();
 
-  const pumping = Ref.unsafeMake(false);
+  const pumping = Ref.makeUnsafe(false);
 
   const recordHistory = (receipt: Receipt): void => {
     historyRing.push(receipt);
@@ -106,9 +106,9 @@ export const createTransactionQueue = (deps: {
       const compensations: Array<() => Effect.Effect<void>> = [];
 
       for (const step of steps) {
-        const result = yield* Effect.either(step.run());
-        if (result._tag === "Left") {
-          const failure = result.left ?? INTERNAL_FAILURE;
+        const result = yield* Effect.result(step.run());
+        if (result._tag === "Failure") {
+          const failure = result.failure ?? INTERNAL_FAILURE;
           const safe =
             failure.code === "internal_error"
               ? { code: INTERNAL_FAILURE.code, message: INTERNAL_FAILURE.message }
@@ -149,7 +149,7 @@ export const createTransactionQueue = (deps: {
     // Effect.race can strand an uninterruptible loser fiber.
     const timeoutSignal = { kind: "timeout" } as const;
     return Effect.map(
-      Effect.either(
+      Effect.result(
         Effect.race(
           runSteps(unit.id, unit.steps, start).pipe(
             Effect.map(
@@ -166,7 +166,7 @@ export const createTransactionQueue = (deps: {
         ),
       ),
       (outcome): Receipt =>
-        outcome._tag === "Left" || outcome.right.kind === "timeout"
+        outcome._tag === "Failure" || outcome.success.kind === "timeout"
           ? {
               id: unit.id,
               status: "timeout",
@@ -175,7 +175,7 @@ export const createTransactionQueue = (deps: {
               startedAt: start,
               finishedAt: deps.clock.now(),
             }
-          : outcome.right.receipt,
+          : outcome.success.receipt,
     );
   };
 

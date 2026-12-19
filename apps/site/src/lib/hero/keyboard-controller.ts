@@ -6,7 +6,7 @@ import {
   type KeyboardChord,
   type KeyboardKey,
   type KeyboardKeyId,
-} from "$lib/design/tokens.js";
+} from "#lib/design/tokens.js";
 
 export function keyboardCommand(command: HeroCommand): string {
   switch (command.type) {

@@ -175,9 +175,9 @@ describe("focused window insertion (fake engine)", () => {
       events,
       getWindows: () =>
         blockInventory
-          ? Effect.zipRight(
+          ? Effect.andThen(
               Deferred.succeed(inventoryEntered, undefined),
-              Effect.zipRight(Deferred.await(releaseInventory), fake.adapter.getWindows()),
+              Effect.andThen(Deferred.await(releaseInventory), fake.adapter.getWindows()),
             )
           : fake.adapter.getWindows(),
     };
