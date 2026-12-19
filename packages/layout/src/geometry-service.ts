@@ -237,11 +237,11 @@ export function applyGeometryRequest(
     Effect.gen(function* () {
       if (attemptIndex >= attempts) {
         // Budget exhausted without success.
-        const last = yield* readWindow(deps.adapter, request.windowId).pipe(Effect.either);
+        const last = yield* readWindow(deps.adapter, request.windowId).pipe(Effect.result);
         return yield* Effect.fail<GeometryFailure>({
           code: "rejected",
           outcome: "failed",
-          observed: last._tag === "Right" ? last.right.frame : undefined,
+          observed: last._tag === "Success" ? last.success.frame : undefined,
           detail: "geometry attempts exhausted",
         });
       }
@@ -257,15 +257,15 @@ export function applyGeometryRequest(
       let observedFrame = baseline.frame;
       let writeAppStalled: boolean | undefined;
       for (const part of strategyWrites(strategy)) {
-        const identityCheck = yield* Effect.either(readWindow(deps.adapter, request.windowId));
+        const identityCheck = yield* Effect.result(readWindow(deps.adapter, request.windowId));
         if (
-          identityCheck._tag === "Left" ||
-          windowIdentityFingerprint(identityCheck.right) !== identity
+          identityCheck._tag === "Failure" ||
+          windowIdentityFingerprint(identityCheck.success) !== identity
         ) {
           return yield* Effect.fail<GeometryFailure>({
             code: "stale",
             outcome: "error",
-            observed: identityCheck._tag === "Right" ? identityCheck.right.frame : undefined,
+            observed: identityCheck._tag === "Success" ? identityCheck.success.frame : undefined,
             detail: "window identity changed mid-write",
           });
         }

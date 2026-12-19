@@ -16,14 +16,14 @@
   } from "@paneform/layout-browser";
   import { onNavigate } from "$app/navigation";
   import { onMount, untrack } from "svelte";
-  import { heroKeyboardChords, keyboardKeys } from "$lib/design/tokens.js";
-  import { HERO_APPS } from "$lib/hero/hero-model.js";
+  import { heroKeyboardChords, keyboardKeys } from "#lib/design/tokens.js";
+  import { HERO_APPS } from "#lib/hero/hero-model.js";
   import { playgroundDesktopPreset } from "./playground-defaults.js";
   import {
     browserKeyboardScheduler,
     createKeyboardController,
     keyboardCommand,
-  } from "$lib/hero/keyboard-controller.js";
+  } from "#lib/hero/keyboard-controller.js";
   import { encodeScenarioFragment, decodeScenarioFragment, MAX_SCENARIO_BYTES } from "./scenario-url.js";
   import { physicalDisplay, physicalWindow } from "./playground-state.js";
   import AdvancedControls from "./AdvancedControls.svelte";
@@ -45,7 +45,7 @@
   import { configuredKeybindIssues, createModifierTracker, eventToConfiguredCommand } from "./configured-keybinds.js";
   import { createLinkedScenarioClient, type LinkedScenarioClient, type LinkedScenarioState } from "./linked-scenario-client.js";
   import { comparisonForScenario, defaultLinkedComparison } from "./comparison-config.js";
-  import type { WindowDragPreview } from "$lib/desktop/window-drag-types.js";
+  import type { WindowDragPreview } from "#lib/desktop/window-drag-types.js";
   import { presentWindowDrag } from "./window-drag-animation.js";
 
   let {

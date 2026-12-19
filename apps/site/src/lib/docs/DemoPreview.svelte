@@ -1,7 +1,7 @@
 <script lang="ts">
   import { playbackSteps, type LayoutScenario, type SimulationState } from "@paneform/layout-browser";
   import { effectiveSettings } from "@paneform/layout";
-  import { windowsForDisplay } from "$lib/play/projection.js";
+  import { windowsForDisplay } from "#lib/play/projection.js";
   import { workspaceIndicators } from "./workspace-indicators.js";
 
   let {

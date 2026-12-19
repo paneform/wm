@@ -6,7 +6,7 @@ import type { Frame } from "./schema.js";
 // world concepts live here: callers supply observed frame centers and a
 // stable candidate order.
 
-export const Direction = Schema.Literal("left", "right", "up", "down");
+export const Direction = Schema.Literals(["left", "right", "up", "down"]);
 export type Direction = typeof Direction.Type;
 
 /** Observed frame center of the reference window. */

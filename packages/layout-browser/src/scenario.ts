@@ -6,52 +6,55 @@ import {
   parseConfig,
   WorkspaceConfigSchema,
 } from "@paneform/layout";
-import { JSONSchema, Schema } from "effect";
+import { Effect, JsonSchema, Schema } from "effect";
 import { parseScenarioCommand } from "./scenario-commands.js";
 
 export { parseScenarioCommand };
 
-const described = <S extends Schema.Schema.Any>(schema: S, description: string) =>
-  schema.annotations({ description });
+const described = <S extends Schema.Top>(schema: S, description: string) =>
+  schema.annotate({ description });
 
 const boundedString = (maximum: number, description: string) =>
-  Schema.String.pipe(Schema.maxLength(maximum), Schema.annotations({ description }));
-const safeRecordKey = Schema.String.pipe(Schema.minLength(1), Schema.pattern(/^(?!__proto__$).*$/));
+  Schema.String.pipe(Schema.check(Schema.isMaxLength(maximum)), Schema.annotate({ description }));
+const safeRecordKey = Schema.String.pipe(
+  Schema.check(Schema.isMinLength(1)),
+  Schema.check(Schema.isPattern(/^(?!__proto__$).*$/)),
+);
 const id = boundedString(128, "A non-empty portable identifier.").pipe(
-  Schema.minLength(1),
-  Schema.pattern(/^(?!__proto__$).*$/),
+  Schema.check(Schema.isMinLength(1)),
+  Schema.check(Schema.isPattern(/^(?!__proto__$).*$/)),
 );
 const workspace = Schema.NullOr(
   boundedString(128, "A non-empty workspace name, or null when unassigned.").pipe(
-    Schema.minLength(1),
+    Schema.check(Schema.isMinLength(1)),
   ),
 );
-const coordinate = Schema.Number.pipe(
-  Schema.between(-10_000_000, 10_000_000),
-  Schema.annotations({ description: "A finite screen coordinate." }),
+const coordinate = Schema.Finite.pipe(
+  Schema.check(Schema.isBetween({ minimum: -10_000_000, maximum: 10_000_000 })),
+  Schema.annotate({ description: "A finite screen coordinate." }),
 );
-const dimension = Schema.Number.pipe(
-  Schema.between(Number.MIN_VALUE, 10_000_000),
-  Schema.annotations({ description: "A positive finite screen dimension." }),
+const dimension = Schema.Finite.pipe(
+  Schema.check(Schema.isBetween({ minimum: Number.MIN_VALUE, maximum: 10_000_000 })),
+  Schema.annotate({ description: "A positive finite screen dimension." }),
 );
-const osRuleOverride = Schema.Number.pipe(
-  Schema.between(Number.MIN_VALUE, 10_000),
-  Schema.annotations({ description: "A positive finite OS constraint distance." }),
+const osRuleOverride = Schema.Finite.pipe(
+  Schema.check(Schema.isBetween({ minimum: Number.MIN_VALUE, maximum: 10_000 })),
+  Schema.annotate({ description: "A positive finite OS constraint distance." }),
 );
 
-export const OsRulesSchema = Schema.Union(
+export const OsRulesSchema = Schema.Union([
   Schema.Literal("none"),
   Schema.Struct({
     kind: Schema.Literal("macos"),
     horizontalFallback: Schema.optional(osRuleOverride),
     bottomVisible: Schema.optional(osRuleOverride),
   }),
-).annotations({ description: "Optional simulated operating-system window constraints." });
+]).annotate({ description: "Optional simulated operating-system window constraints." });
 export type ScenarioOsRules = typeof OsRulesSchema.Encoded;
 
 export const SimulationOptionsSchema = Schema.Struct({
   os: OsRulesSchema,
-}).annotations({ description: "Optional platform simulation behavior." });
+}).annotate({ description: "Optional platform simulation behavior." });
 export type SimulationOptions = typeof SimulationOptionsSchema.Encoded;
 
 const FrameSchema = Schema.Struct({
@@ -59,7 +62,7 @@ const FrameSchema = Schema.Struct({
   y: coordinate,
   width: dimension,
   height: dimension,
-}).annotations({
+}).annotate({
   description: "A physical screen rectangle.",
   examples: [{ x: 80, y: 60, width: 960, height: 720 }],
 });
@@ -67,7 +70,7 @@ const FrameSchema = Schema.Struct({
 const PointSchema = Schema.Struct({
   x: coordinate,
   y: coordinate,
-}).annotations({ description: "A bounded pointer position in screen coordinates." });
+}).annotate({ description: "A bounded pointer position in screen coordinates." });
 
 export const WindowDragSchema = Schema.Struct({
   windowId: id,
@@ -75,11 +78,11 @@ export const WindowDragSchema = Schema.Struct({
   startFrame: FrameSchema,
   from: PointSchema,
   to: PointSchema,
-  duration: Schema.Number.pipe(
-    Schema.between(1, 60_000),
-    Schema.annotations({ description: "The finite attempted drag duration in milliseconds." }),
+  duration: Schema.Finite.pipe(
+    Schema.check(Schema.isBetween({ minimum: 1, maximum: 60_000 })),
+    Schema.annotate({ description: "The finite attempted drag duration in milliseconds." }),
   ),
-}).annotations({ description: "An attempted straight-line window drag." });
+}).annotate({ description: "An attempted straight-line window drag." });
 export type WindowDrag = typeof WindowDragSchema.Encoded;
 
 const PartialFrameSchema = Schema.Struct({
@@ -87,14 +90,14 @@ const PartialFrameSchema = Schema.Struct({
   y: Schema.optional(coordinate),
   width: Schema.optional(dimension),
   height: Schema.optional(dimension),
-}).annotations({ description: "The frame fields that must match." });
+}).annotate({ description: "The frame fields that must match." });
 
 const ConstraintsSchema = Schema.Struct({
   minWidth: Schema.optional(dimension),
   maxWidth: Schema.optional(dimension),
   minHeight: Schema.optional(dimension),
   maxHeight: Schema.optional(dimension),
-}).annotations({ description: "Known physical size limits. Each limit is independent." });
+}).annotate({ description: "Known physical size limits. Each limit is independent." });
 
 const WindowMetadataFields = {
   title: Schema.optional(boundedString(512, "A display title; it may contain sensitive text.")),
@@ -110,53 +113,53 @@ const WindowMetadataFields = {
 export const SimulationWindowSchema = Schema.Struct({
   id,
   frame: FrameSchema,
-  workspace: Schema.optionalWith(workspace, { default: () => "1" as const }).annotations({
+  workspace: workspace.pipe(Schema.withDecodingDefaultType(Effect.succeed("1" as const))).annotate({
     description:
       "Workspace membership. An omitted value defaults to workspace 1; null is unassigned.",
     default: "1",
   }),
   floating: Schema.optional(Schema.Boolean),
   ...WindowMetadataFields,
-}).annotations({ description: "An exact initial simulated window." });
+}).annotate({ description: "An exact initial simulated window." });
 export type SimulationWindow = typeof SimulationWindowSchema.Encoded;
 
 const PhysicalDisplaySchema = Schema.Struct({
   id,
   frame: FrameSchema,
   workArea: Schema.optional(FrameSchema),
-  scale: Schema.optionalWith(dimension, { default: () => 1 }).annotations({
+  scale: dimension.pipe(Schema.withDecodingDefaultType(Effect.succeed(1))).annotate({
     description: "Display scale. An omitted value defaults to 1.",
     default: 1,
   }),
   primary: Schema.optional(Schema.Boolean),
-}).annotations({ description: "Physical facts about a connected display." });
+}).annotate({ description: "Physical facts about a connected display." });
 
 export const SimulationDisplaySchema = Schema.Struct({
   id,
   frame: FrameSchema,
   workArea: Schema.optional(FrameSchema),
-  scale: Schema.optionalWith(dimension, { default: () => 1 }).annotations({
+  scale: dimension.pipe(Schema.withDecodingDefaultType(Effect.succeed(1))).annotate({
     description: "Display scale. An omitted value defaults to 1.",
     default: 1,
   }),
   primary: Schema.optional(Schema.Boolean),
   workspace,
-}).annotations({ description: "A connected display and its required workspace assignment." });
+}).annotate({ description: "A connected display and its required workspace assignment." });
 export type SimulationDisplay = typeof SimulationDisplaySchema.Encoded;
 
 const EventWindowSchema = Schema.Struct({
   id,
   frame: FrameSchema,
   ...WindowMetadataFields,
-}).annotations({
+}).annotate({
   description: "Physical window facts; workspace and floating policy are intentionally absent.",
 });
 
-export const ScenarioEventSchema = Schema.Union(
+export const ScenarioEventSchema = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("window_added"),
     window: EventWindowSchema,
-    focus: Schema.optional(Schema.Boolean).annotations({
+    focus: Schema.optional(Schema.Boolean).annotate({
       description:
         "Focus the new window within the same step, before layout settles. Omission retains ordinary background-add behavior.",
     }),
@@ -167,12 +170,12 @@ export const ScenarioEventSchema = Schema.Union(
   Schema.Struct({ kind: Schema.Literal("focus_changed"), windowId: Schema.NullOr(id) }),
   Schema.Struct({
     kind: Schema.Literal("topology_changed"),
-    topology: Schema.Array(PhysicalDisplaySchema).pipe(Schema.maxItems(16)),
+    topology: Schema.Array(PhysicalDisplaySchema).pipe(Schema.check(Schema.isMaxLength(16))),
   }),
   Schema.Struct({ kind: Schema.Literal("space_changed") }),
   Schema.Struct({ kind: Schema.Literal("sleep") }),
   Schema.Struct({ kind: Schema.Literal("wake") }),
-).annotations({ description: "A simplified physical platform event." });
+]).annotate({ description: "A simplified physical platform event." });
 export type ScenarioEvent = typeof ScenarioEventSchema.Encoded;
 
 const WindowExpectationSchema = Schema.Struct({
@@ -182,13 +185,9 @@ const WindowExpectationSchema = Schema.Struct({
   frame: Schema.optional(PartialFrameSchema),
 });
 
-const ExpectedWindowsSchema = Schema.Record({
-  key: id,
-  value: WindowExpectationSchema,
-}).annotations({
-  description: "Expected windows, limited to 100 identifiers.",
-  jsonSchema: { maxProperties: 100 },
-});
+const ExpectedWindowsSchema = Schema.Record(id, WindowExpectationSchema)
+  .annotate({ description: "Expected windows, limited to 100 identifiers." })
+  .check(Schema.isMaxProperties(100));
 
 export const ScenarioExpectationSchema = Schema.Struct({
   focusedWindow: Schema.optional(Schema.NullOr(id)),
@@ -197,66 +196,69 @@ export const ScenarioExpectationSchema = Schema.Struct({
   wmRunning: Schema.optional(Schema.Boolean),
   windows: Schema.optional(ExpectedWindowsSchema),
   error: Schema.optional(boundedString(128, "The expected command error code.")),
-}).annotations({ description: "Optional state or command-error assertions after a step settles." });
+}).annotate({ description: "Optional state or command-error assertions after a step settles." });
 export type ScenarioExpectation = typeof ScenarioExpectationSchema.Type;
 
 const StepPresentationFields = {
-  playback: Schema.optional(Schema.Literal("start")).annotations({
+  playback: Schema.optional(Schema.Literal("start")).annotate({
     description:
       "The first playback step. Earlier steps execute and validate during session creation. At most one marker is allowed; without a marker playback begins at the first step.",
   }),
   caption: Schema.optional(boundedString(2_000, "Presentation text shown with this step.")),
   duration: Schema.optional(
-    Schema.Number.pipe(
-      Schema.between(0, 60_000),
-      Schema.annotations({ description: "Presentation duration in milliseconds." }),
+    Schema.Finite.pipe(
+      Schema.check(Schema.isBetween({ minimum: 0, maximum: 60_000 })),
+      Schema.annotate({ description: "Presentation duration in milliseconds." }),
     ),
   ),
   expect: Schema.optional(ScenarioExpectationSchema),
 } as const;
 
-export const ScenarioStepSchema = Schema.Union(
+export const ScenarioStepSchema = Schema.Union([
   Schema.Struct({
     command: boundedString(4_096, "One wm CLI command parsed as data, never by a shell.").pipe(
-      Schema.minLength(1),
-      Schema.annotations({
+      Schema.check(Schema.isMinLength(1)),
+      Schema.annotate({
         examples: ["window focus right", "window move left", "window assign T", "workspace retile"],
       }),
     ),
     ...StepPresentationFields,
   }),
   Schema.Struct({ event: ScenarioEventSchema, ...StepPresentationFields }),
-).annotations({
+]).annotate({
   description: "Exactly one command or event plus optional presentation and assertions.",
 });
 export type ScenarioStep = typeof ScenarioStepSchema.Encoded;
 
 export const SimulationStateSchema = Schema.Struct({
-  topology: Schema.Array(SimulationDisplaySchema).pipe(Schema.maxItems(16)),
-  windows: Schema.Array(SimulationWindowSchema).pipe(Schema.maxItems(100)),
-  focusedWindow: Schema.optionalWith(Schema.NullOr(id), { default: () => null }).annotations({
-    description: "Initially focused window. An omitted value means no focused window.",
-    default: null,
-  }),
-  focusedWorkspace: Schema.optionalWith(workspace, { default: () => null }).annotations({
+  topology: Schema.Array(SimulationDisplaySchema).pipe(Schema.check(Schema.isMaxLength(16))),
+  windows: Schema.Array(SimulationWindowSchema).pipe(Schema.check(Schema.isMaxLength(100))),
+  focusedWindow: Schema.NullOr(id)
+    .pipe(Schema.withDecodingDefaultType(Effect.succeed(null)))
+    .annotate({
+      description: "Initially focused window. An omitted value means no focused window.",
+      default: null,
+    }),
+  focusedWorkspace: workspace.pipe(Schema.withDecodingDefaultType(Effect.succeed(null))).annotate({
     description: "Initially focused workspace. An omitted value means no focused workspace.",
     default: null,
   }),
   paused: Schema.optional(Schema.Boolean),
-  wmRunning: Schema.optionalWith(Schema.Boolean, { default: () => true }).annotations({
+  wmRunning: Schema.Boolean.pipe(Schema.withDecodingDefaultType(Effect.succeed(true))).annotate({
     description: "Whether a window-manager engine is running. An omitted value defaults to true.",
     default: true,
   }),
-}).annotations({ description: "The exact physical scene imported before playback." });
+}).annotate({ description: "The exact physical scene imported before playback." });
 export type SimulationState = typeof SimulationStateSchema.Encoded;
 
-const PresentationDevicesSchema = Schema.Record({
-  key: safeRecordKey,
-  value: Schema.Literal("laptop", "display"),
-}).annotations({
-  description: "Per-display device shell overrides, limited to 16 display identifiers.",
-  jsonSchema: { maxProperties: 16 },
-});
+const PresentationDevicesSchema = Schema.Record(
+  safeRecordKey,
+  Schema.Literals(["laptop", "display"]),
+)
+  .annotate({
+    description: "Per-display device shell overrides, limited to 16 display identifiers.",
+  })
+  .check(Schema.isMaxProperties(16));
 
 export const ComparisonEnvironmentSchema = Schema.Struct({
   label: boundedString(80, "The comparison environment label."),
@@ -273,28 +275,28 @@ export type LinkedComparison = typeof LinkedComparisonSchema.Encoded;
 
 export const PresentationSchema = Schema.Struct({
   comparison: Schema.optional(
-    Schema.Union(Schema.Literal("cooperative-macos"), LinkedComparisonSchema),
-  ).annotations({
+    Schema.Union([Schema.Literal("cooperative-macos"), LinkedComparisonSchema]),
+  ).annotate({
     description: "Request two linked playback sessions with independently configured OS rules.",
   }),
-  device: Schema.optionalWith(Schema.Literal("laptop", "display"), {
-    default: () => "laptop" as const,
-  }),
+  device: Schema.Literals(["laptop", "display"]).pipe(
+    Schema.withDecodingDefaultType(Effect.succeed("laptop" as const)),
+  ),
   devices: Schema.optional(PresentationDevicesSchema),
-  showKeyboard: Schema.optionalWith(Schema.Boolean, { default: () => true }).annotations({
+  showKeyboard: Schema.Boolean.pipe(Schema.withDecodingDefaultType(Effect.succeed(true))).annotate({
     description: "Show the laptop keyboard. Standalone displays do not include a keyboard.",
   }),
-  showDock: Schema.optionalWith(Schema.Boolean, { default: () => true }),
-  showTopBar: Schema.optionalWith(Schema.Boolean, { default: () => true }),
+  showDock: Schema.Boolean.pipe(Schema.withDecodingDefaultType(Effect.succeed(true))),
+  showTopBar: Schema.Boolean.pipe(Schema.withDecodingDefaultType(Effect.succeed(true))),
   showWindowSettings: Schema.optional(Schema.Boolean),
-  allowMove: Schema.optionalWith(Schema.Boolean, { default: () => true }),
-  allowResize: Schema.optionalWith(Schema.Boolean, { default: () => true }),
-  interactive: Schema.optionalWith(Schema.Boolean, { default: () => true }).annotations({
+  allowMove: Schema.Boolean.pipe(Schema.withDecodingDefaultType(Effect.succeed(true))),
+  allowResize: Schema.Boolean.pipe(Schema.withDecodingDefaultType(Effect.succeed(true))),
+  interactive: Schema.Boolean.pipe(Schema.withDecodingDefaultType(Effect.succeed(true))).annotate({
     description:
       "Whether the rendered desktop responds to pointer interaction (window drag, resize, close, focus, dock). Disable for read-only playback surfaces such as documentation demos.",
   }),
-  animate: Schema.optionalWith(Schema.Boolean, { default: () => true }),
-}).annotations({ description: "Optional UI-only playback and device-shell choices." });
+  animate: Schema.Boolean.pipe(Schema.withDecodingDefaultType(Effect.succeed(true))),
+}).annotate({ description: "Optional UI-only playback and device-shell choices." });
 export type Presentation = typeof PresentationSchema.Encoded;
 
 const PortableMatcherSchema = Schema.Struct({
@@ -307,25 +309,31 @@ const PortableMatcherSchema = Schema.Struct({
 });
 const PortableWorkspaceConfigSchema = Schema.Struct({
   ...WorkspaceConfigSchema.fields,
-  name: boundedString(128, "A bounded non-empty workspace name.").pipe(Schema.minLength(1)),
-  preferredDisplay: Schema.optional(
-    boundedString(128, "A bounded preferred display identifier.").pipe(Schema.minLength(1)),
+  name: boundedString(128, "A bounded non-empty workspace name.").pipe(
+    Schema.check(Schema.isMinLength(1)),
   ),
-  assign: Schema.optional(Schema.Array(PortableMatcherSchema).pipe(Schema.maxItems(100))),
+  preferredDisplay: Schema.optional(
+    boundedString(128, "A bounded preferred display identifier.").pipe(
+      Schema.check(Schema.isMinLength(1)),
+    ),
+  ),
+  assign: Schema.optional(
+    Schema.Array(PortableMatcherSchema).pipe(Schema.check(Schema.isMaxLength(100))),
+  ),
 });
-const PortableKeybindsSchema = Schema.Record({
-  key: safeRecordKey,
-  value: Schema.String,
-}).annotations({
-  description: "Key bindings, limited to 500 entries.",
-  jsonSchema: { maxProperties: 500 },
-});
+const PortableKeybindsSchema = Schema.Record(safeRecordKey, Schema.String)
+  .annotate({
+    description: "Key bindings, limited to 500 entries.",
+  })
+  .check(Schema.isMaxProperties(500));
 const PortableConfigSchema = Schema.Struct({
   ...ConfigSchema.fields,
   defaults: Schema.optional(GlobalDefaultsSchema),
-  displays: Schema.optional(Schema.Array(DisplayConfigSchema).pipe(Schema.maxItems(16))),
+  displays: Schema.optional(
+    Schema.Array(DisplayConfigSchema).pipe(Schema.check(Schema.isMaxLength(16))),
+  ),
   workspaces: Schema.optional(
-    Schema.Array(PortableWorkspaceConfigSchema).pipe(Schema.maxItems(100)),
+    Schema.Array(PortableWorkspaceConfigSchema).pipe(Schema.check(Schema.isMaxLength(100))),
   ),
   keybinds: Schema.optional(PortableKeybindsSchema),
 });
@@ -338,8 +346,10 @@ export const LayoutScenarioSchema = Schema.Struct({
   presentation: Schema.optional(PresentationSchema),
   simulation: Schema.optional(SimulationOptionsSchema),
   state: SimulationStateSchema,
-  steps: Schema.optional(Schema.Array(ScenarioStepSchema).pipe(Schema.maxItems(500))),
-}).annotations({
+  steps: Schema.optional(
+    Schema.Array(ScenarioStepSchema).pipe(Schema.check(Schema.isMaxLength(500))),
+  ),
+}).annotate({
   identifier: "LayoutScenario",
   title: "Paneform layout scenario",
   description:
@@ -361,8 +371,14 @@ export function playbackSteps(scenario: LayoutScenario): readonly ScenarioStep[]
 
 type DecodedLayoutScenario = typeof LayoutScenarioSchema.Type;
 
+const scenarioJsonSchemaDocument = Schema.toJsonSchemaDocument(LayoutScenarioSchema, {
+  onExcessProperty: "error",
+});
+
 export const scenarioJsonSchema = {
-  ...JSONSchema.make(LayoutScenarioSchema),
+  $schema: JsonSchema.META_SCHEMA_URI_DRAFT_07,
+  $defs: scenarioJsonSchemaDocument.definitions,
+  ...scenarioJsonSchemaDocument.schema,
   $id: "https://paneform.com/wm/play/scenario.schema.json",
 };
 

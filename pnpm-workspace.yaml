@@ -6,3 +6,6 @@ allowBuilds:
 minimumReleaseAgeExclude:
   - '@paneform/layout-browser@0.1.0-alpha.0'
   - '@paneform/layout@0.1.0-alpha.0'
+  - '@typescript/typescript-*'
+  - typescript@7.1.2
+  - ws@8.23.4

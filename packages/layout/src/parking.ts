@@ -265,11 +265,11 @@ const probeVisibility = (
         ? { horizontal: limit, vertical: heldAccepted }
         : { horizontal: heldAccepted, vertical: limit };
     const target = cornerTarget(display, corner, size, visibility);
-    const observed = yield* Effect.either(
+    const observed = yield* Effect.result(
       writePositionSafe(deps, seedId, { x: target.x, y: target.y }),
     );
-    if (observed._tag === "Left") return "rejected";
-    const frame = observed.right;
+    if (observed._tag === "Failure") return "rejected";
+    const frame = observed.success;
 
     // Sub-point rejection threshold: a full-point tolerance reads the adjacent
     // clamp as acceptance (Swift finding #3 / bean wm-ysdj). Half-step keeps
@@ -341,11 +341,11 @@ const restoreSeed = (
       originalPoint,
     ];
     for (const target of attempts) {
-      const written = yield* Effect.either(writePositionSafe(deps, seedId, target));
-      if (written._tag === "Left") continue;
-      const settled = yield* Effect.either(readWindowSafe(deps, seedId));
-      if (settled._tag === "Left") continue;
-      const f = settled.right.frame;
+      const written = yield* Effect.result(writePositionSafe(deps, seedId, target));
+      if (written._tag === "Failure") continue;
+      const settled = yield* Effect.result(readWindowSafe(deps, seedId));
+      if (settled._tag === "Failure") continue;
+      const f = settled.success.frame;
       const restored =
         Math.abs(f.x - target.x) <= RESTORE_MATCH_THRESHOLD &&
         Math.abs(f.y - target.y) <= RESTORE_MATCH_THRESHOLD;
@@ -384,11 +384,11 @@ export function discoverParkingLimits(
 
       // Endpoint request: fully offscreen at this corner.
       const endpoint = cornerTarget(display, corner, size, { horizontal: 0, vertical: 0 });
-      const written = yield* Effect.either(
+      const written = yield* Effect.result(
         writePositionSafe(deps, seed.id, { x: endpoint.x, y: endpoint.y }),
       );
-      if (written._tag === "Left") return yield* attemptSeed(seedIndex + 1);
-      const clamped = written.right;
+      if (written._tag === "Failure") return yield* attemptSeed(seedIndex + 1);
+      const clamped = written.success;
 
       // Which axes clamped? Fractional clamps round toward the visible side.
       const xClamped = Math.abs(clamped.x - endpoint.x) > PARKING_ACCEPTANCE_PT;
@@ -597,13 +597,13 @@ function verifyJoint(
 ): Effect.Effect<boolean, never> {
   return Effect.gen(function* () {
     const target = cornerTarget(display, corner, size, visibility);
-    const written = yield* Effect.either(
+    const written = yield* Effect.result(
       writePositionSafe(deps, seedId, { x: target.x, y: target.y }),
     );
-    if (written._tag === "Left") return false;
-    const settled = yield* readWindowSafe(deps, seedId).pipe(Effect.either);
-    if (settled._tag === "Left") return false;
-    const f = settled.right.frame;
+    if (written._tag === "Failure") return false;
+    const settled = yield* readWindowSafe(deps, seedId).pipe(Effect.result);
+    if (settled._tag === "Failure") return false;
+    const f = settled.success.frame;
     return Math.abs(f.x - target.x) <= tolerance && Math.abs(f.y - target.y) <= tolerance;
   });
 }

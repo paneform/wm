@@ -3,554 +3,850 @@
   "$defs": {
     "LayoutScenario": {
       "type": "object",
-      "required": ["state"],
       "properties": {
         "$schema": {
-          "type": "string",
-          "description": "An editor hint identifying the JSON Schema; it has no runtime meaning.",
-          "title": "maxLength(2000)",
-          "maxLength": 2000
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 2000,
+              "description": "An editor hint identifying the JSON Schema; it has no runtime meaning."
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "config": {
-          "type": "object",
-          "required": [],
-          "properties": {
-            "defaults": {
+          "anyOf": [
+            {
               "type": "object",
-              "required": [],
               "properties": {
-                "mode": {
-                  "type": "string",
-                  "enum": ["bsp", "floating"]
-                },
-                "margins": {
-                  "type": "object",
-                  "required": [],
-                  "properties": {
-                    "top": {
-                      "type": "number",
-                      "description": "a non-negative number",
-                      "title": "nonNegative",
-                      "minimum": 0
-                    },
-                    "right": {
-                      "type": "number",
-                      "description": "a non-negative number",
-                      "title": "nonNegative",
-                      "minimum": 0
-                    },
-                    "bottom": {
-                      "type": "number",
-                      "description": "a non-negative number",
-                      "title": "nonNegative",
-                      "minimum": 0
-                    },
-                    "left": {
-                      "type": "number",
-                      "description": "a non-negative number",
-                      "title": "nonNegative",
-                      "minimum": 0
-                    }
-                  },
-                  "additionalProperties": false
-                },
-                "gap": {
-                  "type": "number",
-                  "description": "a number between 0 and 128",
-                  "title": "between(0, 128)",
-                  "minimum": 0,
-                  "maximum": 128
-                },
-                "resizeIncrement": {
-                  "type": "number",
-                  "description": "a number between 0.01 and 0.5",
-                  "title": "between(0.01, 0.5)",
-                  "minimum": 0.01,
-                  "maximum": 0.5
-                }
-              },
-              "additionalProperties": false
-            },
-            "displays": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "required": ["display"],
-                "properties": {
-                  "display": {
-                    "type": "string",
-                    "description": "a string at least 1 character(s) long",
-                    "title": "minLength(1)",
-                    "minLength": 1
-                  },
-                  "margins": {
-                    "type": "object",
-                    "required": [],
-                    "properties": {
-                      "top": {
-                        "type": "number",
-                        "description": "a non-negative number",
-                        "title": "nonNegative",
-                        "minimum": 0
-                      },
-                      "right": {
-                        "type": "number",
-                        "description": "a non-negative number",
-                        "title": "nonNegative",
-                        "minimum": 0
-                      },
-                      "bottom": {
-                        "type": "number",
-                        "description": "a non-negative number",
-                        "title": "nonNegative",
-                        "minimum": 0
-                      },
-                      "left": {
-                        "type": "number",
-                        "description": "a non-negative number",
-                        "title": "nonNegative",
-                        "minimum": 0
-                      }
-                    },
-                    "additionalProperties": false
-                  },
-                  "gap": {
-                    "type": "number",
-                    "description": "a number between 0 and 128",
-                    "title": "between(0, 128)",
-                    "minimum": 0,
-                    "maximum": 128
-                  }
-                },
-                "additionalProperties": false
-              },
-              "description": "an array of at most 16 item(s)",
-              "title": "maxItems(16)",
-              "maxItems": 16
-            },
-            "workspaces": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "required": ["name"],
-                "properties": {
-                  "name": {
-                    "type": "string",
-                    "description": "a string at least 1 character(s) long",
-                    "title": "minLength(1)",
-                    "maxLength": 128,
-                    "minLength": 1
-                  },
-                  "preferredDisplay": {
-                    "type": "string",
-                    "description": "a string at least 1 character(s) long",
-                    "title": "minLength(1)",
-                    "maxLength": 128,
-                    "minLength": 1
-                  },
-                  "mode": {
-                    "type": "string",
-                    "enum": ["bsp", "floating"]
-                  },
-                  "margins": {
-                    "type": "object",
-                    "required": [],
-                    "properties": {
-                      "top": {
-                        "type": "number",
-                        "description": "a non-negative number",
-                        "title": "nonNegative",
-                        "minimum": 0
-                      },
-                      "right": {
-                        "type": "number",
-                        "description": "a non-negative number",
-                        "title": "nonNegative",
-                        "minimum": 0
-                      },
-                      "bottom": {
-                        "type": "number",
-                        "description": "a non-negative number",
-                        "title": "nonNegative",
-                        "minimum": 0
-                      },
-                      "left": {
-                        "type": "number",
-                        "description": "a non-negative number",
-                        "title": "nonNegative",
-                        "minimum": 0
-                      }
-                    },
-                    "additionalProperties": false
-                  },
-                  "gap": {
-                    "type": "number",
-                    "description": "a number between 0 and 128",
-                    "title": "between(0, 128)",
-                    "minimum": 0,
-                    "maximum": 128
-                  },
-                  "resizeIncrement": {
-                    "type": "number",
-                    "description": "a number between 0.01 and 0.5",
-                    "title": "between(0.01, 0.5)",
-                    "minimum": 0.01,
-                    "maximum": 0.5
-                  },
-                  "assign": {
-                    "type": "array",
-                    "items": {
+                "defaults": {
+                  "anyOf": [
+                    {
                       "type": "object",
-                      "required": [],
                       "properties": {
-                        "bundleId": {
-                          "type": "string",
-                          "description": "A bounded bundle identifier matcher.",
-                          "title": "maxLength(512)",
-                          "maxLength": 512
+                        "mode": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": ["bsp", "floating"]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         },
-                        "executablePath": {
-                          "type": "string",
-                          "description": "A bounded executable path matcher.",
-                          "title": "maxLength(512)",
-                          "maxLength": 512
+                        "margins": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "top": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "right": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "bottom": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "left": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         },
-                        "title": {
-                          "type": "string",
-                          "description": "A bounded title regular expression.",
-                          "title": "maxLength(512)",
-                          "maxLength": 512
+                        "gap": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 128
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         },
-                        "role": {
-                          "type": "string",
-                          "description": "A bounded accessibility role matcher.",
-                          "title": "maxLength(512)",
-                          "maxLength": 512
-                        },
-                        "subrole": {
-                          "type": "string",
-                          "description": "A bounded accessibility subrole matcher.",
-                          "title": "maxLength(512)",
-                          "maxLength": 512
+                        "resizeIncrement": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "minimum": 0.01,
+                              "maximum": 0.5
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "additionalProperties": false
                     },
-                    "description": "an array of at most 100 item(s)",
-                    "title": "maxItems(100)",
-                    "maxItems": 100
-                  }
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
-                "additionalProperties": false
-              },
-              "description": "an array of at most 100 item(s)",
-              "title": "maxItems(100)",
-              "maxItems": 100
-            },
-            "keybinds": {
-              "type": "object",
-              "required": [],
-              "properties": {},
-              "patternProperties": {
-                "": {
-                  "type": "string"
-                }
-              },
-              "propertyNames": {
-                "type": "string",
-                "description": "a string matching the pattern ^(?!__proto__$).*$",
-                "title": "minLength(1)",
-                "minLength": 1,
-                "pattern": "^(?!__proto__$).*$"
-              },
-              "description": "Key bindings, limited to 500 entries.",
-              "maxProperties": 500
-            },
-            "experiments": {
-              "type": "object",
-              "required": [],
-              "properties": {
-                "directionalMoveGroups": {
-                  "type": "boolean"
+                "displays": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "display": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "margins": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "top": {
+                                    "anyOf": [
+                                      {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "right": {
+                                    "anyOf": [
+                                      {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "bottom": {
+                                    "anyOf": [
+                                      {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "left": {
+                                    "anyOf": [
+                                      {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "gap": {
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 128
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": ["display"],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 16
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "workspaces": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "maxLength": 128,
+                            "description": "A bounded non-empty workspace name.",
+                            "minLength": 1
+                          },
+                          "preferredDisplay": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 128,
+                                "description": "A bounded preferred display identifier.",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "mode": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": ["bsp", "floating"]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "margins": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "top": {
+                                    "anyOf": [
+                                      {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "right": {
+                                    "anyOf": [
+                                      {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "bottom": {
+                                    "anyOf": [
+                                      {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "left": {
+                                    "anyOf": [
+                                      {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "gap": {
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 128
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "resizeIncrement": {
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "minimum": 0.01,
+                                "maximum": 0.5
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "assign": {
+                            "anyOf": [
+                              {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "bundleId": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 512,
+                                          "description": "A bounded bundle identifier matcher."
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "executablePath": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 512,
+                                          "description": "A bounded executable path matcher."
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "title": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 512,
+                                          "description": "A bounded title regular expression."
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "role": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 512,
+                                          "description": "A bounded accessibility role matcher."
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "subrole": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 512,
+                                          "description": "A bounded accessibility subrole matcher."
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "additionalProperties": false
+                                },
+                                "maxItems": 100
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": ["name"],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 100
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "keybinds": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Key bindings, limited to 500 entries.",
+                      "maxProperties": 500
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "experiments": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "directionalMoveGroups": {
+                          "anyOf": [
+                            {
+                              "type": "boolean"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "additionalProperties": false
+            },
+            {
+              "type": "null"
             }
-          },
-          "additionalProperties": false
+          ]
         },
         "presentation": {
-          "type": "object",
-          "required": [],
-          "properties": {
-            "comparison": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "enum": ["cooperative-macos"]
-                },
-                {
-                  "type": "object",
-                  "required": ["primary", "secondary"],
-                  "properties": {
-                    "primary": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "comparison": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": ["cooperative-macos"]
+                    },
+                    {
                       "type": "object",
-                      "required": ["label", "subtext", "os"],
                       "properties": {
-                        "label": {
-                          "type": "string",
-                          "description": "The comparison environment label.",
-                          "title": "maxLength(80)",
-                          "maxLength": 80
-                        },
-                        "subtext": {
-                          "type": "string",
-                          "description": "Optional supporting text for the comparison environment.",
-                          "title": "maxLength(160)",
-                          "maxLength": 160
-                        },
-                        "os": {
-                          "anyOf": [
-                            {
+                        "primary": {
+                          "type": "object",
+                          "properties": {
+                            "label": {
                               "type": "string",
-                              "enum": ["none"]
+                              "maxLength": 80,
+                              "description": "The comparison environment label."
                             },
-                            {
-                              "type": "object",
-                              "required": ["kind"],
-                              "properties": {
-                                "kind": {
+                            "subtext": {
+                              "type": "string",
+                              "maxLength": 160,
+                              "description": "Optional supporting text for the comparison environment."
+                            },
+                            "os": {
+                              "anyOf": [
+                                {
                                   "type": "string",
-                                  "enum": ["macos"]
+                                  "enum": ["none"]
                                 },
-                                "horizontalFallback": {
-                                  "type": "number",
-                                  "description": "A positive finite OS constraint distance.",
-                                  "title": "between(5e-324, 10000)",
-                                  "minimum": 5e-324,
-                                  "maximum": 10000
-                                },
-                                "bottomVisible": {
-                                  "type": "number",
-                                  "description": "A positive finite OS constraint distance.",
-                                  "title": "between(5e-324, 10000)",
-                                  "minimum": 5e-324,
-                                  "maximum": 10000
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "enum": ["macos"]
+                                    },
+                                    "horizontalFallback": {
+                                      "anyOf": [
+                                        {
+                                          "type": "number",
+                                          "minimum": 5e-324,
+                                          "maximum": 10000,
+                                          "description": "A positive finite OS constraint distance."
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "bottomVisible": {
+                                      "anyOf": [
+                                        {
+                                          "type": "number",
+                                          "minimum": 5e-324,
+                                          "maximum": 10000,
+                                          "description": "A positive finite OS constraint distance."
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": ["kind"],
+                                  "additionalProperties": false
                                 }
-                              },
-                              "additionalProperties": false
+                              ],
+                              "description": "Optional simulated operating-system window constraints."
                             }
-                          ],
-                          "description": "Optional simulated operating-system window constraints."
+                          },
+                          "required": ["label", "subtext", "os"],
+                          "additionalProperties": false
+                        },
+                        "secondary": {
+                          "type": "object",
+                          "properties": {
+                            "label": {
+                              "type": "string",
+                              "maxLength": 80,
+                              "description": "The comparison environment label."
+                            },
+                            "subtext": {
+                              "type": "string",
+                              "maxLength": 160,
+                              "description": "Optional supporting text for the comparison environment."
+                            },
+                            "os": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": ["none"]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "enum": ["macos"]
+                                    },
+                                    "horizontalFallback": {
+                                      "anyOf": [
+                                        {
+                                          "type": "number",
+                                          "minimum": 5e-324,
+                                          "maximum": 10000,
+                                          "description": "A positive finite OS constraint distance."
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "bottomVisible": {
+                                      "anyOf": [
+                                        {
+                                          "type": "number",
+                                          "minimum": 5e-324,
+                                          "maximum": 10000,
+                                          "description": "A positive finite OS constraint distance."
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": ["kind"],
+                                  "additionalProperties": false
+                                }
+                              ],
+                              "description": "Optional simulated operating-system window constraints."
+                            }
+                          },
+                          "required": ["label", "subtext", "os"],
+                          "additionalProperties": false
                         }
                       },
+                      "required": ["primary", "secondary"],
                       "additionalProperties": false
                     },
-                    "secondary": {
-                      "type": "object",
-                      "required": ["label", "subtext", "os"],
-                      "properties": {
-                        "label": {
-                          "type": "string",
-                          "description": "The comparison environment label.",
-                          "title": "maxLength(80)",
-                          "maxLength": 80
-                        },
-                        "subtext": {
-                          "type": "string",
-                          "description": "Optional supporting text for the comparison environment.",
-                          "title": "maxLength(160)",
-                          "maxLength": 160
-                        },
-                        "os": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "enum": ["none"]
-                            },
-                            {
-                              "type": "object",
-                              "required": ["kind"],
-                              "properties": {
-                                "kind": {
-                                  "type": "string",
-                                  "enum": ["macos"]
-                                },
-                                "horizontalFallback": {
-                                  "type": "number",
-                                  "description": "A positive finite OS constraint distance.",
-                                  "title": "between(5e-324, 10000)",
-                                  "minimum": 5e-324,
-                                  "maximum": 10000
-                                },
-                                "bottomVisible": {
-                                  "type": "number",
-                                  "description": "A positive finite OS constraint distance.",
-                                  "title": "between(5e-324, 10000)",
-                                  "minimum": 5e-324,
-                                  "maximum": 10000
-                                }
-                              },
-                              "additionalProperties": false
-                            }
-                          ],
-                          "description": "Optional simulated operating-system window constraints."
-                        }
-                      },
-                      "additionalProperties": false
+                    {
+                      "type": "null"
                     }
-                  },
-                  "additionalProperties": false
-                }
-              ]
-            },
-            "device": {
-              "type": "string",
-              "enum": ["laptop", "display"]
-            },
-            "devices": {
-              "type": "object",
-              "required": [],
-              "properties": {},
-              "patternProperties": {
-                "": {
-                  "type": "string",
-                  "enum": ["laptop", "display"]
+                  ],
+                  "description": "Request two linked playback sessions with independently configured OS rules."
+                },
+                "device": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": ["laptop", "display"]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "devices": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "additionalProperties": {
+                        "type": "string",
+                        "enum": ["laptop", "display"]
+                      },
+                      "description": "Per-display device shell overrides, limited to 16 display identifiers.",
+                      "maxProperties": 16
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "showKeyboard": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "showDock": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "showTopBar": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "showWindowSettings": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "allowMove": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "allowResize": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "interactive": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "animate": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
-              "propertyNames": {
-                "type": "string",
-                "description": "a string matching the pattern ^(?!__proto__$).*$",
-                "title": "minLength(1)",
-                "minLength": 1,
-                "pattern": "^(?!__proto__$).*$"
-              },
-              "description": "Per-display device shell overrides, limited to 16 display identifiers.",
-              "maxProperties": 16
+              "additionalProperties": false,
+              "description": "Optional UI-only playback and device-shell choices."
             },
-            "showKeyboard": {
-              "type": "boolean",
-              "description": "Show the laptop keyboard. Standalone displays do not include a keyboard."
-            },
-            "showDock": {
-              "type": "boolean"
-            },
-            "showTopBar": {
-              "type": "boolean"
-            },
-            "showWindowSettings": {
-              "type": "boolean"
-            },
-            "allowMove": {
-              "type": "boolean"
-            },
-            "allowResize": {
-              "type": "boolean"
-            },
-            "interactive": {
-              "type": "boolean",
-              "description": "Whether the rendered desktop responds to pointer interaction (window drag, resize, close, focus, dock). Disable for read-only playback surfaces such as documentation demos."
-            },
-            "animate": {
-              "type": "boolean"
+            {
+              "type": "null"
             }
-          },
-          "additionalProperties": false,
-          "description": "Optional UI-only playback and device-shell choices."
+          ]
         },
         "simulation": {
-          "type": "object",
-          "required": ["os"],
-          "properties": {
-            "os": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "enum": ["none"]
-                },
-                {
-                  "type": "object",
-                  "required": ["kind"],
-                  "properties": {
-                    "kind": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "os": {
+                  "anyOf": [
+                    {
                       "type": "string",
-                      "enum": ["macos"]
+                      "enum": ["none"]
                     },
-                    "horizontalFallback": {
-                      "type": "number",
-                      "description": "A positive finite OS constraint distance.",
-                      "title": "between(5e-324, 10000)",
-                      "minimum": 5e-324,
-                      "maximum": 10000
-                    },
-                    "bottomVisible": {
-                      "type": "number",
-                      "description": "A positive finite OS constraint distance.",
-                      "title": "between(5e-324, 10000)",
-                      "minimum": 5e-324,
-                      "maximum": 10000
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": ["macos"]
+                        },
+                        "horizontalFallback": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "minimum": 5e-324,
+                              "maximum": 10000,
+                              "description": "A positive finite OS constraint distance."
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "bottomVisible": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "minimum": 5e-324,
+                              "maximum": 10000,
+                              "description": "A positive finite OS constraint distance."
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": ["kind"],
+                      "additionalProperties": false
                     }
-                  },
-                  "additionalProperties": false
+                  ],
+                  "description": "Optional simulated operating-system window constraints."
                 }
-              ],
-              "description": "Optional simulated operating-system window constraints."
+              },
+              "required": ["os"],
+              "additionalProperties": false,
+              "description": "Optional platform simulation behavior."
+            },
+            {
+              "type": "null"
             }
-          },
-          "additionalProperties": false,
-          "description": "Optional platform simulation behavior."
+          ]
         },
         "state": {
           "type": "object",
-          "required": ["topology", "windows"],
           "properties": {
             "topology": {
               "type": "array",
               "items": {
                 "type": "object",
-                "required": ["id", "frame", "workspace"],
                 "properties": {
                   "id": {
                     "type": "string",
-                    "description": "a string matching the pattern ^(?!__proto__$).*$",
-                    "title": "minLength(1)",
                     "maxLength": 128,
-                    "minLength": 1,
-                    "pattern": "^(?!__proto__$).*$"
+                    "description": "A non-empty portable identifier.",
+                    "minLength": 1
                   },
                   "frame": {
                     "type": "object",
-                    "required": ["x", "y", "width", "height"],
                     "properties": {
                       "x": {
                         "type": "number",
-                        "description": "A finite screen coordinate.",
-                        "title": "between(-10000000, 10000000)",
                         "minimum": -10000000,
-                        "maximum": 10000000
+                        "maximum": 10000000,
+                        "description": "A finite screen coordinate."
                       },
                       "y": {
                         "type": "number",
-                        "description": "A finite screen coordinate.",
-                        "title": "between(-10000000, 10000000)",
                         "minimum": -10000000,
-                        "maximum": 10000000
+                        "maximum": 10000000,
+                        "description": "A finite screen coordinate."
                       },
                       "width": {
                         "type": "number",
-                        "description": "A positive finite screen dimension.",
-                        "title": "between(5e-324, 10000000)",
                         "minimum": 5e-324,
-                        "maximum": 10000000
+                        "maximum": 10000000,
+                        "description": "A positive finite screen dimension."
                       },
                       "height": {
                         "type": "number",
-                        "description": "A positive finite screen dimension.",
-                        "title": "between(5e-324, 10000000)",
                         "minimum": 5e-324,
-                        "maximum": 10000000
+                        "maximum": 10000000,
+                        "description": "A positive finite screen dimension."
                       }
                     },
+                    "required": ["x", "y", "width", "height"],
                     "additionalProperties": false,
                     "description": "A physical screen rectangle.",
                     "examples": [
@@ -563,67 +859,81 @@
                     ]
                   },
                   "workArea": {
-                    "type": "object",
-                    "required": ["x", "y", "width", "height"],
-                    "properties": {
-                      "x": {
-                        "type": "number",
-                        "description": "A finite screen coordinate.",
-                        "title": "between(-10000000, 10000000)",
-                        "minimum": -10000000,
-                        "maximum": 10000000
-                      },
-                      "y": {
-                        "type": "number",
-                        "description": "A finite screen coordinate.",
-                        "title": "between(-10000000, 10000000)",
-                        "minimum": -10000000,
-                        "maximum": 10000000
-                      },
-                      "width": {
-                        "type": "number",
-                        "description": "A positive finite screen dimension.",
-                        "title": "between(5e-324, 10000000)",
-                        "minimum": 5e-324,
-                        "maximum": 10000000
-                      },
-                      "height": {
-                        "type": "number",
-                        "description": "A positive finite screen dimension.",
-                        "title": "between(5e-324, 10000000)",
-                        "minimum": 5e-324,
-                        "maximum": 10000000
-                      }
-                    },
-                    "additionalProperties": false,
-                    "description": "A physical screen rectangle.",
-                    "examples": [
+                    "anyOf": [
                       {
-                        "x": 80,
-                        "y": 60,
-                        "width": 960,
-                        "height": 720
+                        "type": "object",
+                        "properties": {
+                          "x": {
+                            "type": "number",
+                            "minimum": -10000000,
+                            "maximum": 10000000,
+                            "description": "A finite screen coordinate."
+                          },
+                          "y": {
+                            "type": "number",
+                            "minimum": -10000000,
+                            "maximum": 10000000,
+                            "description": "A finite screen coordinate."
+                          },
+                          "width": {
+                            "type": "number",
+                            "minimum": 5e-324,
+                            "maximum": 10000000,
+                            "description": "A positive finite screen dimension."
+                          },
+                          "height": {
+                            "type": "number",
+                            "minimum": 5e-324,
+                            "maximum": 10000000,
+                            "description": "A positive finite screen dimension."
+                          }
+                        },
+                        "required": ["x", "y", "width", "height"],
+                        "additionalProperties": false,
+                        "description": "A physical screen rectangle.",
+                        "examples": [
+                          {
+                            "x": 80,
+                            "y": 60,
+                            "width": 960,
+                            "height": 720
+                          }
+                        ]
+                      },
+                      {
+                        "type": "null"
                       }
                     ]
                   },
                   "scale": {
-                    "type": "number",
-                    "description": "Display scale. An omitted value defaults to 1.",
-                    "title": "between(5e-324, 10000000)",
-                    "minimum": 5e-324,
-                    "maximum": 10000000,
-                    "default": 1
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 5e-324,
+                        "maximum": 10000000,
+                        "description": "A positive finite screen dimension."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "primary": {
-                    "type": "boolean"
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "workspace": {
                     "anyOf": [
                       {
                         "type": "string",
-                        "description": "a string at least 1 character(s) long",
-                        "title": "minLength(1)",
                         "maxLength": 128,
+                        "description": "A non-empty workspace name, or null when unassigned.",
                         "minLength": 1
                       },
                       {
@@ -632,60 +942,52 @@
                     ]
                   }
                 },
+                "required": ["id", "frame", "workspace"],
                 "additionalProperties": false,
                 "description": "A connected display and its required workspace assignment."
               },
-              "description": "an array of at most 16 item(s)",
-              "title": "maxItems(16)",
               "maxItems": 16
             },
             "windows": {
               "type": "array",
               "items": {
                 "type": "object",
-                "required": ["id", "frame"],
                 "properties": {
                   "id": {
                     "type": "string",
-                    "description": "a string matching the pattern ^(?!__proto__$).*$",
-                    "title": "minLength(1)",
                     "maxLength": 128,
-                    "minLength": 1,
-                    "pattern": "^(?!__proto__$).*$"
+                    "description": "A non-empty portable identifier.",
+                    "minLength": 1
                   },
                   "frame": {
                     "type": "object",
-                    "required": ["x", "y", "width", "height"],
                     "properties": {
                       "x": {
                         "type": "number",
-                        "description": "A finite screen coordinate.",
-                        "title": "between(-10000000, 10000000)",
                         "minimum": -10000000,
-                        "maximum": 10000000
+                        "maximum": 10000000,
+                        "description": "A finite screen coordinate."
                       },
                       "y": {
                         "type": "number",
-                        "description": "A finite screen coordinate.",
-                        "title": "between(-10000000, 10000000)",
                         "minimum": -10000000,
-                        "maximum": 10000000
+                        "maximum": 10000000,
+                        "description": "A finite screen coordinate."
                       },
                       "width": {
                         "type": "number",
-                        "description": "A positive finite screen dimension.",
-                        "title": "between(5e-324, 10000000)",
                         "minimum": 5e-324,
-                        "maximum": 10000000
+                        "maximum": 10000000,
+                        "description": "A positive finite screen dimension."
                       },
                       "height": {
                         "type": "number",
-                        "description": "A positive finite screen dimension.",
-                        "title": "between(5e-324, 10000000)",
                         "minimum": 5e-324,
-                        "maximum": 10000000
+                        "maximum": 10000000,
+                        "description": "A positive finite screen dimension."
                       }
                     },
+                    "required": ["x", "y", "width", "height"],
                     "additionalProperties": false,
                     "description": "A physical screen rectangle.",
                     "examples": [
@@ -701,770 +1003,127 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "description": "a string at least 1 character(s) long",
-                        "title": "minLength(1)",
                         "maxLength": 128,
+                        "description": "A non-empty workspace name, or null when unassigned.",
                         "minLength": 1
                       },
                       {
                         "type": "null"
+                      },
+                      {
+                        "type": "null"
                       }
-                    ],
-                    "description": "Workspace membership. An omitted value defaults to workspace 1; null is unassigned.",
-                    "default": "1"
+                    ]
                   },
                   "floating": {
-                    "type": "boolean"
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "title": {
-                    "type": "string",
-                    "description": "A display title; it may contain sensitive text.",
-                    "title": "maxLength(512)",
-                    "maxLength": 512
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 512,
+                        "description": "A display title; it may contain sensitive text."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "bundleId": {
-                    "type": "string",
-                    "description": "An application bundle identifier.",
-                    "title": "maxLength(512)",
-                    "maxLength": 512
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 512,
+                        "description": "An application bundle identifier."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "role": {
-                    "type": "string",
-                    "description": "A platform accessibility role.",
-                    "title": "maxLength(128)",
-                    "maxLength": 128
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 128,
+                        "description": "A platform accessibility role."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "subrole": {
-                    "type": "string",
-                    "description": "A platform accessibility subrole.",
-                    "title": "maxLength(128)",
-                    "maxLength": 128
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 128,
+                        "description": "A platform accessibility subrole."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "constraints": {
-                    "type": "object",
-                    "required": [],
-                    "properties": {
-                      "minWidth": {
-                        "type": "number",
-                        "description": "A positive finite screen dimension.",
-                        "title": "between(5e-324, 10000000)",
-                        "minimum": 5e-324,
-                        "maximum": 10000000
-                      },
-                      "maxWidth": {
-                        "type": "number",
-                        "description": "A positive finite screen dimension.",
-                        "title": "between(5e-324, 10000000)",
-                        "minimum": 5e-324,
-                        "maximum": 10000000
-                      },
-                      "minHeight": {
-                        "type": "number",
-                        "description": "A positive finite screen dimension.",
-                        "title": "between(5e-324, 10000000)",
-                        "minimum": 5e-324,
-                        "maximum": 10000000
-                      },
-                      "maxHeight": {
-                        "type": "number",
-                        "description": "A positive finite screen dimension.",
-                        "title": "between(5e-324, 10000000)",
-                        "minimum": 5e-324,
-                        "maximum": 10000000
-                      }
-                    },
-                    "additionalProperties": false,
-                    "description": "Known physical size limits. Each limit is independent."
-                  },
-                  "minimized": {
-                    "type": "boolean"
-                  },
-                  "hidden": {
-                    "type": "boolean"
-                  },
-                  "fullscreen": {
-                    "type": "boolean"
-                  }
-                },
-                "additionalProperties": false,
-                "description": "An exact initial simulated window."
-              },
-              "description": "an array of at most 100 item(s)",
-              "title": "maxItems(100)",
-              "maxItems": 100
-            },
-            "focusedWindow": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "description": "a string matching the pattern ^(?!__proto__$).*$",
-                  "title": "minLength(1)",
-                  "maxLength": 128,
-                  "minLength": 1,
-                  "pattern": "^(?!__proto__$).*$"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Initially focused window. An omitted value means no focused window.",
-              "default": null
-            },
-            "focusedWorkspace": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "description": "a string at least 1 character(s) long",
-                  "title": "minLength(1)",
-                  "maxLength": 128,
-                  "minLength": 1
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Initially focused workspace. An omitted value means no focused workspace.",
-              "default": null
-            },
-            "paused": {
-              "type": "boolean"
-            },
-            "wmRunning": {
-              "type": "boolean",
-              "description": "Whether a window-manager engine is running. An omitted value defaults to true.",
-              "default": true
-            }
-          },
-          "additionalProperties": false,
-          "description": "The exact physical scene imported before playback."
-        },
-        "steps": {
-          "type": "array",
-          "items": {
-            "anyOf": [
-              {
-                "type": "object",
-                "required": ["command"],
-                "properties": {
-                  "command": {
-                    "type": "string",
-                    "description": "a string at least 1 character(s) long",
-                    "title": "minLength(1)",
-                    "maxLength": 4096,
-                    "examples": [
-                      "window focus right",
-                      "window move left",
-                      "window assign T",
-                      "workspace retile"
-                    ],
-                    "minLength": 1
-                  },
-                  "playback": {
-                    "type": "string",
-                    "enum": ["start"],
-                    "description": "The first playback step. Earlier steps execute and validate during session creation. At most one marker is allowed; without a marker playback begins at the first step."
-                  },
-                  "caption": {
-                    "type": "string",
-                    "description": "Presentation text shown with this step.",
-                    "title": "maxLength(2000)",
-                    "maxLength": 2000
-                  },
-                  "duration": {
-                    "type": "number",
-                    "description": "Presentation duration in milliseconds.",
-                    "title": "between(0, 60000)",
-                    "minimum": 0,
-                    "maximum": 60000
-                  },
-                  "expect": {
-                    "type": "object",
-                    "required": [],
-                    "properties": {
-                      "focusedWindow": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "description": "a string matching the pattern ^(?!__proto__$).*$",
-                            "title": "minLength(1)",
-                            "maxLength": 128,
-                            "minLength": 1,
-                            "pattern": "^(?!__proto__$).*$"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "focusedWorkspace": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "description": "a string at least 1 character(s) long",
-                            "title": "minLength(1)",
-                            "maxLength": 128,
-                            "minLength": 1
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "paused": {
-                        "type": "boolean"
-                      },
-                      "wmRunning": {
-                        "type": "boolean"
-                      },
-                      "windows": {
-                        "type": "object",
-                        "required": [],
-                        "properties": {},
-                        "patternProperties": {
-                          "": {
-                            "type": "object",
-                            "required": [],
-                            "properties": {
-                              "exists": {
-                                "type": "boolean"
-                              },
-                              "workspace": {
-                                "anyOf": [
-                                  {
-                                    "type": "string",
-                                    "description": "a string at least 1 character(s) long",
-                                    "title": "minLength(1)",
-                                    "maxLength": 128,
-                                    "minLength": 1
-                                  },
-                                  {
-                                    "type": "null"
-                                  }
-                                ]
-                              },
-                              "floating": {
-                                "type": "boolean"
-                              },
-                              "frame": {
-                                "type": "object",
-                                "required": [],
-                                "properties": {
-                                  "x": {
-                                    "type": "number",
-                                    "description": "A finite screen coordinate.",
-                                    "title": "between(-10000000, 10000000)",
-                                    "minimum": -10000000,
-                                    "maximum": 10000000
-                                  },
-                                  "y": {
-                                    "type": "number",
-                                    "description": "A finite screen coordinate.",
-                                    "title": "between(-10000000, 10000000)",
-                                    "minimum": -10000000,
-                                    "maximum": 10000000
-                                  },
-                                  "width": {
-                                    "type": "number",
-                                    "description": "A positive finite screen dimension.",
-                                    "title": "between(5e-324, 10000000)",
-                                    "minimum": 5e-324,
-                                    "maximum": 10000000
-                                  },
-                                  "height": {
-                                    "type": "number",
-                                    "description": "A positive finite screen dimension.",
-                                    "title": "between(5e-324, 10000000)",
-                                    "minimum": 5e-324,
-                                    "maximum": 10000000
-                                  }
-                                },
-                                "additionalProperties": false,
-                                "description": "The frame fields that must match."
-                              }
-                            },
-                            "additionalProperties": false
-                          }
-                        },
-                        "propertyNames": {
-                          "type": "string",
-                          "description": "a string matching the pattern ^(?!__proto__$).*$",
-                          "title": "minLength(1)",
-                          "maxLength": 128,
-                          "minLength": 1,
-                          "pattern": "^(?!__proto__$).*$"
-                        },
-                        "description": "Expected windows, limited to 100 identifiers.",
-                        "maxProperties": 100
-                      },
-                      "error": {
-                        "type": "string",
-                        "description": "The expected command error code.",
-                        "title": "maxLength(128)",
-                        "maxLength": 128
-                      }
-                    },
-                    "additionalProperties": false,
-                    "description": "Optional state or command-error assertions after a step settles."
-                  }
-                },
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "required": ["event"],
-                "properties": {
-                  "event": {
                     "anyOf": [
                       {
                         "type": "object",
-                        "required": ["kind", "window"],
                         "properties": {
-                          "kind": {
-                            "type": "string",
-                            "enum": ["window_added"]
-                          },
-                          "window": {
-                            "type": "object",
-                            "required": ["id", "frame"],
-                            "properties": {
-                              "id": {
-                                "type": "string",
-                                "description": "a string matching the pattern ^(?!__proto__$).*$",
-                                "title": "minLength(1)",
-                                "maxLength": 128,
-                                "minLength": 1,
-                                "pattern": "^(?!__proto__$).*$"
-                              },
-                              "frame": {
-                                "type": "object",
-                                "required": ["x", "y", "width", "height"],
-                                "properties": {
-                                  "x": {
-                                    "type": "number",
-                                    "description": "A finite screen coordinate.",
-                                    "title": "between(-10000000, 10000000)",
-                                    "minimum": -10000000,
-                                    "maximum": 10000000
-                                  },
-                                  "y": {
-                                    "type": "number",
-                                    "description": "A finite screen coordinate.",
-                                    "title": "between(-10000000, 10000000)",
-                                    "minimum": -10000000,
-                                    "maximum": 10000000
-                                  },
-                                  "width": {
-                                    "type": "number",
-                                    "description": "A positive finite screen dimension.",
-                                    "title": "between(5e-324, 10000000)",
-                                    "minimum": 5e-324,
-                                    "maximum": 10000000
-                                  },
-                                  "height": {
-                                    "type": "number",
-                                    "description": "A positive finite screen dimension.",
-                                    "title": "between(5e-324, 10000000)",
-                                    "minimum": 5e-324,
-                                    "maximum": 10000000
-                                  }
-                                },
-                                "additionalProperties": false,
-                                "description": "A physical screen rectangle.",
-                                "examples": [
-                                  {
-                                    "x": 80,
-                                    "y": 60,
-                                    "width": 960,
-                                    "height": 720
-                                  }
-                                ]
-                              },
-                              "title": {
-                                "type": "string",
-                                "description": "A display title; it may contain sensitive text.",
-                                "title": "maxLength(512)",
-                                "maxLength": 512
-                              },
-                              "bundleId": {
-                                "type": "string",
-                                "description": "An application bundle identifier.",
-                                "title": "maxLength(512)",
-                                "maxLength": 512
-                              },
-                              "role": {
-                                "type": "string",
-                                "description": "A platform accessibility role.",
-                                "title": "maxLength(128)",
-                                "maxLength": 128
-                              },
-                              "subrole": {
-                                "type": "string",
-                                "description": "A platform accessibility subrole.",
-                                "title": "maxLength(128)",
-                                "maxLength": 128
-                              },
-                              "constraints": {
-                                "type": "object",
-                                "required": [],
-                                "properties": {
-                                  "minWidth": {
-                                    "type": "number",
-                                    "description": "A positive finite screen dimension.",
-                                    "title": "between(5e-324, 10000000)",
-                                    "minimum": 5e-324,
-                                    "maximum": 10000000
-                                  },
-                                  "maxWidth": {
-                                    "type": "number",
-                                    "description": "A positive finite screen dimension.",
-                                    "title": "between(5e-324, 10000000)",
-                                    "minimum": 5e-324,
-                                    "maximum": 10000000
-                                  },
-                                  "minHeight": {
-                                    "type": "number",
-                                    "description": "A positive finite screen dimension.",
-                                    "title": "between(5e-324, 10000000)",
-                                    "minimum": 5e-324,
-                                    "maximum": 10000000
-                                  },
-                                  "maxHeight": {
-                                    "type": "number",
-                                    "description": "A positive finite screen dimension.",
-                                    "title": "between(5e-324, 10000000)",
-                                    "minimum": 5e-324,
-                                    "maximum": 10000000
-                                  }
-                                },
-                                "additionalProperties": false,
-                                "description": "Known physical size limits. Each limit is independent."
-                              },
-                              "minimized": {
-                                "type": "boolean"
-                              },
-                              "hidden": {
-                                "type": "boolean"
-                              },
-                              "fullscreen": {
-                                "type": "boolean"
-                              }
-                            },
-                            "additionalProperties": false,
-                            "description": "Physical window facts; workspace and floating policy are intentionally absent."
-                          },
-                          "focus": {
-                            "type": "boolean",
-                            "description": "Focus the new window within the same step, before layout settles. Omission retains ordinary background-add behavior."
-                          }
-                        },
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "required": ["kind", "window"],
-                        "properties": {
-                          "kind": {
-                            "type": "string",
-                            "enum": ["window_changed"]
-                          },
-                          "window": {
-                            "type": "object",
-                            "required": ["id", "frame"],
-                            "properties": {
-                              "id": {
-                                "type": "string",
-                                "description": "a string matching the pattern ^(?!__proto__$).*$",
-                                "title": "minLength(1)",
-                                "maxLength": 128,
-                                "minLength": 1,
-                                "pattern": "^(?!__proto__$).*$"
-                              },
-                              "frame": {
-                                "type": "object",
-                                "required": ["x", "y", "width", "height"],
-                                "properties": {
-                                  "x": {
-                                    "type": "number",
-                                    "description": "A finite screen coordinate.",
-                                    "title": "between(-10000000, 10000000)",
-                                    "minimum": -10000000,
-                                    "maximum": 10000000
-                                  },
-                                  "y": {
-                                    "type": "number",
-                                    "description": "A finite screen coordinate.",
-                                    "title": "between(-10000000, 10000000)",
-                                    "minimum": -10000000,
-                                    "maximum": 10000000
-                                  },
-                                  "width": {
-                                    "type": "number",
-                                    "description": "A positive finite screen dimension.",
-                                    "title": "between(5e-324, 10000000)",
-                                    "minimum": 5e-324,
-                                    "maximum": 10000000
-                                  },
-                                  "height": {
-                                    "type": "number",
-                                    "description": "A positive finite screen dimension.",
-                                    "title": "between(5e-324, 10000000)",
-                                    "minimum": 5e-324,
-                                    "maximum": 10000000
-                                  }
-                                },
-                                "additionalProperties": false,
-                                "description": "A physical screen rectangle.",
-                                "examples": [
-                                  {
-                                    "x": 80,
-                                    "y": 60,
-                                    "width": 960,
-                                    "height": 720
-                                  }
-                                ]
-                              },
-                              "title": {
-                                "type": "string",
-                                "description": "A display title; it may contain sensitive text.",
-                                "title": "maxLength(512)",
-                                "maxLength": 512
-                              },
-                              "bundleId": {
-                                "type": "string",
-                                "description": "An application bundle identifier.",
-                                "title": "maxLength(512)",
-                                "maxLength": 512
-                              },
-                              "role": {
-                                "type": "string",
-                                "description": "A platform accessibility role.",
-                                "title": "maxLength(128)",
-                                "maxLength": 128
-                              },
-                              "subrole": {
-                                "type": "string",
-                                "description": "A platform accessibility subrole.",
-                                "title": "maxLength(128)",
-                                "maxLength": 128
-                              },
-                              "constraints": {
-                                "type": "object",
-                                "required": [],
-                                "properties": {
-                                  "minWidth": {
-                                    "type": "number",
-                                    "description": "A positive finite screen dimension.",
-                                    "title": "between(5e-324, 10000000)",
-                                    "minimum": 5e-324,
-                                    "maximum": 10000000
-                                  },
-                                  "maxWidth": {
-                                    "type": "number",
-                                    "description": "A positive finite screen dimension.",
-                                    "title": "between(5e-324, 10000000)",
-                                    "minimum": 5e-324,
-                                    "maximum": 10000000
-                                  },
-                                  "minHeight": {
-                                    "type": "number",
-                                    "description": "A positive finite screen dimension.",
-                                    "title": "between(5e-324, 10000000)",
-                                    "minimum": 5e-324,
-                                    "maximum": 10000000
-                                  },
-                                  "maxHeight": {
-                                    "type": "number",
-                                    "description": "A positive finite screen dimension.",
-                                    "title": "between(5e-324, 10000000)",
-                                    "minimum": 5e-324,
-                                    "maximum": 10000000
-                                  }
-                                },
-                                "additionalProperties": false,
-                                "description": "Known physical size limits. Each limit is independent."
-                              },
-                              "minimized": {
-                                "type": "boolean"
-                              },
-                              "hidden": {
-                                "type": "boolean"
-                              },
-                              "fullscreen": {
-                                "type": "boolean"
-                              }
-                            },
-                            "additionalProperties": false,
-                            "description": "Physical window facts; workspace and floating policy are intentionally absent."
-                          }
-                        },
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "required": [
-                          "kind",
-                          "windowId",
-                          "displayId",
-                          "startFrame",
-                          "from",
-                          "to",
-                          "duration"
-                        ],
-                        "properties": {
-                          "kind": {
-                            "type": "string",
-                            "enum": ["window_dragged"]
-                          },
-                          "windowId": {
-                            "type": "string",
-                            "description": "a string matching the pattern ^(?!__proto__$).*$",
-                            "title": "minLength(1)",
-                            "maxLength": 128,
-                            "minLength": 1,
-                            "pattern": "^(?!__proto__$).*$"
-                          },
-                          "displayId": {
-                            "type": "string",
-                            "description": "a string matching the pattern ^(?!__proto__$).*$",
-                            "title": "minLength(1)",
-                            "maxLength": 128,
-                            "minLength": 1,
-                            "pattern": "^(?!__proto__$).*$"
-                          },
-                          "startFrame": {
-                            "type": "object",
-                            "required": ["x", "y", "width", "height"],
-                            "properties": {
-                              "x": {
-                                "type": "number",
-                                "description": "A finite screen coordinate.",
-                                "title": "between(-10000000, 10000000)",
-                                "minimum": -10000000,
-                                "maximum": 10000000
-                              },
-                              "y": {
-                                "type": "number",
-                                "description": "A finite screen coordinate.",
-                                "title": "between(-10000000, 10000000)",
-                                "minimum": -10000000,
-                                "maximum": 10000000
-                              },
-                              "width": {
-                                "type": "number",
-                                "description": "A positive finite screen dimension.",
-                                "title": "between(5e-324, 10000000)",
-                                "minimum": 5e-324,
-                                "maximum": 10000000
-                              },
-                              "height": {
-                                "type": "number",
-                                "description": "A positive finite screen dimension.",
-                                "title": "between(5e-324, 10000000)",
-                                "minimum": 5e-324,
-                                "maximum": 10000000
-                              }
-                            },
-                            "additionalProperties": false,
-                            "description": "A physical screen rectangle.",
-                            "examples": [
+                          "minWidth": {
+                            "anyOf": [
                               {
-                                "x": 80,
-                                "y": 60,
-                                "width": 960,
-                                "height": 720
+                                "type": "number",
+                                "minimum": 5e-324,
+                                "maximum": 10000000,
+                                "description": "A positive finite screen dimension."
+                              },
+                              {
+                                "type": "null"
                               }
                             ]
                           },
-                          "from": {
-                            "type": "object",
-                            "required": ["x", "y"],
-                            "properties": {
-                              "x": {
-                                "type": "number",
-                                "description": "A finite screen coordinate.",
-                                "title": "between(-10000000, 10000000)",
-                                "minimum": -10000000,
-                                "maximum": 10000000
-                              },
-                              "y": {
-                                "type": "number",
-                                "description": "A finite screen coordinate.",
-                                "title": "between(-10000000, 10000000)",
-                                "minimum": -10000000,
-                                "maximum": 10000000
-                              }
-                            },
-                            "additionalProperties": false,
-                            "description": "A bounded pointer position in screen coordinates."
-                          },
-                          "to": {
-                            "type": "object",
-                            "required": ["x", "y"],
-                            "properties": {
-                              "x": {
-                                "type": "number",
-                                "description": "A finite screen coordinate.",
-                                "title": "between(-10000000, 10000000)",
-                                "minimum": -10000000,
-                                "maximum": 10000000
-                              },
-                              "y": {
-                                "type": "number",
-                                "description": "A finite screen coordinate.",
-                                "title": "between(-10000000, 10000000)",
-                                "minimum": -10000000,
-                                "maximum": 10000000
-                              }
-                            },
-                            "additionalProperties": false,
-                            "description": "A bounded pointer position in screen coordinates."
-                          },
-                          "duration": {
-                            "type": "number",
-                            "description": "The finite attempted drag duration in milliseconds.",
-                            "title": "between(1, 60000)",
-                            "minimum": 1,
-                            "maximum": 60000
-                          }
-                        },
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "required": ["kind", "windowId"],
-                        "properties": {
-                          "kind": {
-                            "type": "string",
-                            "enum": ["window_removed"]
-                          },
-                          "windowId": {
-                            "type": "string",
-                            "description": "a string matching the pattern ^(?!__proto__$).*$",
-                            "title": "minLength(1)",
-                            "maxLength": 128,
-                            "minLength": 1,
-                            "pattern": "^(?!__proto__$).*$"
-                          }
-                        },
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "required": ["kind", "windowId"],
-                        "properties": {
-                          "kind": {
-                            "type": "string",
-                            "enum": ["focus_changed"]
-                          },
-                          "windowId": {
+                          "maxWidth": {
                             "anyOf": [
                               {
-                                "type": "string",
-                                "description": "a string matching the pattern ^(?!__proto__$).*$",
-                                "title": "minLength(1)",
-                                "maxLength": 128,
-                                "minLength": 1,
-                                "pattern": "^(?!__proto__$).*$"
+                                "type": "number",
+                                "minimum": 5e-324,
+                                "maximum": 10000000,
+                                "description": "A positive finite screen dimension."
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "minHeight": {
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "minimum": 5e-324,
+                                "maximum": 10000000,
+                                "description": "A positive finite screen dimension."
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "maxHeight": {
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "minimum": 5e-324,
+                                "maximum": 10000000,
+                                "description": "A positive finite screen dimension."
                               },
                               {
                                 "type": "null"
@@ -1472,337 +1131,1401 @@
                             ]
                           }
                         },
-                        "additionalProperties": false
+                        "additionalProperties": false,
+                        "description": "Known physical size limits. Each limit is independent."
                       },
                       {
-                        "type": "object",
-                        "required": ["kind", "topology"],
-                        "properties": {
-                          "kind": {
-                            "type": "string",
-                            "enum": ["topology_changed"]
-                          },
-                          "topology": {
-                            "type": "array",
-                            "items": {
-                              "type": "object",
-                              "required": ["id", "frame"],
-                              "properties": {
-                                "id": {
-                                  "type": "string",
-                                  "description": "a string matching the pattern ^(?!__proto__$).*$",
-                                  "title": "minLength(1)",
-                                  "maxLength": 128,
-                                  "minLength": 1,
-                                  "pattern": "^(?!__proto__$).*$"
-                                },
-                                "frame": {
-                                  "type": "object",
-                                  "required": ["x", "y", "width", "height"],
-                                  "properties": {
-                                    "x": {
-                                      "type": "number",
-                                      "description": "A finite screen coordinate.",
-                                      "title": "between(-10000000, 10000000)",
-                                      "minimum": -10000000,
-                                      "maximum": 10000000
-                                    },
-                                    "y": {
-                                      "type": "number",
-                                      "description": "A finite screen coordinate.",
-                                      "title": "between(-10000000, 10000000)",
-                                      "minimum": -10000000,
-                                      "maximum": 10000000
-                                    },
-                                    "width": {
-                                      "type": "number",
-                                      "description": "A positive finite screen dimension.",
-                                      "title": "between(5e-324, 10000000)",
-                                      "minimum": 5e-324,
-                                      "maximum": 10000000
-                                    },
-                                    "height": {
-                                      "type": "number",
-                                      "description": "A positive finite screen dimension.",
-                                      "title": "between(5e-324, 10000000)",
-                                      "minimum": 5e-324,
-                                      "maximum": 10000000
-                                    }
-                                  },
-                                  "additionalProperties": false,
-                                  "description": "A physical screen rectangle.",
-                                  "examples": [
-                                    {
-                                      "x": 80,
-                                      "y": 60,
-                                      "width": 960,
-                                      "height": 720
-                                    }
-                                  ]
-                                },
-                                "workArea": {
-                                  "type": "object",
-                                  "required": ["x", "y", "width", "height"],
-                                  "properties": {
-                                    "x": {
-                                      "type": "number",
-                                      "description": "A finite screen coordinate.",
-                                      "title": "between(-10000000, 10000000)",
-                                      "minimum": -10000000,
-                                      "maximum": 10000000
-                                    },
-                                    "y": {
-                                      "type": "number",
-                                      "description": "A finite screen coordinate.",
-                                      "title": "between(-10000000, 10000000)",
-                                      "minimum": -10000000,
-                                      "maximum": 10000000
-                                    },
-                                    "width": {
-                                      "type": "number",
-                                      "description": "A positive finite screen dimension.",
-                                      "title": "between(5e-324, 10000000)",
-                                      "minimum": 5e-324,
-                                      "maximum": 10000000
-                                    },
-                                    "height": {
-                                      "type": "number",
-                                      "description": "A positive finite screen dimension.",
-                                      "title": "between(5e-324, 10000000)",
-                                      "minimum": 5e-324,
-                                      "maximum": 10000000
-                                    }
-                                  },
-                                  "additionalProperties": false,
-                                  "description": "A physical screen rectangle.",
-                                  "examples": [
-                                    {
-                                      "x": 80,
-                                      "y": 60,
-                                      "width": 960,
-                                      "height": 720
-                                    }
-                                  ]
-                                },
-                                "scale": {
-                                  "type": "number",
-                                  "description": "Display scale. An omitted value defaults to 1.",
-                                  "title": "between(5e-324, 10000000)",
-                                  "minimum": 5e-324,
-                                  "maximum": 10000000,
-                                  "default": 1
-                                },
-                                "primary": {
-                                  "type": "boolean"
-                                }
-                              },
-                              "additionalProperties": false,
-                              "description": "Physical facts about a connected display."
-                            },
-                            "description": "an array of at most 16 item(s)",
-                            "title": "maxItems(16)",
-                            "maxItems": 16
-                          }
-                        },
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "required": ["kind"],
-                        "properties": {
-                          "kind": {
-                            "type": "string",
-                            "enum": ["space_changed"]
-                          }
-                        },
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "required": ["kind"],
-                        "properties": {
-                          "kind": {
-                            "type": "string",
-                            "enum": ["sleep"]
-                          }
-                        },
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "required": ["kind"],
-                        "properties": {
-                          "kind": {
-                            "type": "string",
-                            "enum": ["wake"]
-                          }
-                        },
-                        "additionalProperties": false
+                        "type": "null"
                       }
-                    ],
-                    "description": "A simplified physical platform event."
+                    ]
                   },
-                  "playback": {
-                    "type": "string",
-                    "enum": ["start"],
-                    "description": "The first playback step. Earlier steps execute and validate during session creation. At most one marker is allowed; without a marker playback begins at the first step."
+                  "minimized": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
-                  "caption": {
-                    "type": "string",
-                    "description": "Presentation text shown with this step.",
-                    "title": "maxLength(2000)",
-                    "maxLength": 2000
+                  "hidden": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
-                  "duration": {
-                    "type": "number",
-                    "description": "Presentation duration in milliseconds.",
-                    "title": "between(0, 60000)",
-                    "minimum": 0,
-                    "maximum": 60000
-                  },
-                  "expect": {
+                  "fullscreen": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["id", "frame"],
+                "additionalProperties": false,
+                "description": "An exact initial simulated window."
+              },
+              "maxItems": 100
+            },
+            "focusedWindow": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 128,
+                  "description": "A non-empty portable identifier.",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "focusedWorkspace": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 128,
+                  "description": "A non-empty workspace name, or null when unassigned.",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "paused": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "wmRunning": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": ["topology", "windows"],
+          "additionalProperties": false,
+          "description": "The exact physical scene imported before playback."
+        },
+        "steps": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
                     "type": "object",
-                    "required": [],
                     "properties": {
-                      "focusedWindow": {
+                      "command": {
+                        "type": "string",
+                        "maxLength": 4096,
+                        "description": "One wm CLI command parsed as data, never by a shell.",
+                        "minLength": 1,
+                        "examples": [
+                          "window focus right",
+                          "window move left",
+                          "window assign T",
+                          "workspace retile"
+                        ]
+                      },
+                      "playback": {
                         "anyOf": [
                           {
                             "type": "string",
-                            "description": "a string matching the pattern ^(?!__proto__$).*$",
-                            "title": "minLength(1)",
-                            "maxLength": 128,
-                            "minLength": 1,
-                            "pattern": "^(?!__proto__$).*$"
+                            "enum": ["start"]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "The first playback step. Earlier steps execute and validate during session creation. At most one marker is allowed; without a marker playback begins at the first step."
+                      },
+                      "caption": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 2000,
+                            "description": "Presentation text shown with this step."
                           },
                           {
                             "type": "null"
                           }
                         ]
                       },
-                      "focusedWorkspace": {
+                      "duration": {
                         "anyOf": [
                           {
-                            "type": "string",
-                            "description": "a string at least 1 character(s) long",
-                            "title": "minLength(1)",
-                            "maxLength": 128,
-                            "minLength": 1
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60000,
+                            "description": "Presentation duration in milliseconds."
                           },
                           {
                             "type": "null"
                           }
                         ]
                       },
-                      "paused": {
-                        "type": "boolean"
-                      },
-                      "wmRunning": {
-                        "type": "boolean"
-                      },
-                      "windows": {
-                        "type": "object",
-                        "required": [],
-                        "properties": {},
-                        "patternProperties": {
-                          "": {
+                      "expect": {
+                        "anyOf": [
+                          {
                             "type": "object",
-                            "required": [],
                             "properties": {
-                              "exists": {
-                                "type": "boolean"
-                              },
-                              "workspace": {
+                              "focusedWindow": {
                                 "anyOf": [
                                   {
                                     "type": "string",
-                                    "description": "a string at least 1 character(s) long",
-                                    "title": "minLength(1)",
                                     "maxLength": 128,
+                                    "description": "A non-empty portable identifier.",
                                     "minLength": 1
+                                  },
+                                  {
+                                    "type": "null"
                                   },
                                   {
                                     "type": "null"
                                   }
                                 ]
                               },
-                              "floating": {
-                                "type": "boolean"
+                              "focusedWorkspace": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 128,
+                                    "description": "A non-empty workspace name, or null when unassigned.",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "null"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               },
-                              "frame": {
+                              "paused": {
+                                "anyOf": [
+                                  {
+                                    "type": "boolean"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "wmRunning": {
+                                "anyOf": [
+                                  {
+                                    "type": "boolean"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "windows": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string",
+                                      "maxLength": 128,
+                                      "description": "A non-empty portable identifier.",
+                                      "minLength": 1
+                                    },
+                                    "additionalProperties": {
+                                      "type": "object",
+                                      "properties": {
+                                        "exists": {
+                                          "anyOf": [
+                                            {
+                                              "type": "boolean"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "workspace": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "maxLength": 128,
+                                              "description": "A non-empty workspace name, or null when unassigned.",
+                                              "minLength": 1
+                                            },
+                                            {
+                                              "type": "null"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "floating": {
+                                          "anyOf": [
+                                            {
+                                              "type": "boolean"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "frame": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "x": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "number",
+                                                      "minimum": -10000000,
+                                                      "maximum": 10000000,
+                                                      "description": "A finite screen coordinate."
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ]
+                                                },
+                                                "y": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "number",
+                                                      "minimum": -10000000,
+                                                      "maximum": 10000000,
+                                                      "description": "A finite screen coordinate."
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ]
+                                                },
+                                                "width": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "number",
+                                                      "minimum": 5e-324,
+                                                      "maximum": 10000000,
+                                                      "description": "A positive finite screen dimension."
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ]
+                                                },
+                                                "height": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "number",
+                                                      "minimum": 5e-324,
+                                                      "maximum": 10000000,
+                                                      "description": "A positive finite screen dimension."
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ]
+                                                }
+                                              },
+                                              "additionalProperties": false,
+                                              "description": "The frame fields that must match."
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "additionalProperties": false
+                                    },
+                                    "description": "Expected windows, limited to 100 identifiers.",
+                                    "maxProperties": 100
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "error": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 128,
+                                    "description": "The expected command error code."
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "additionalProperties": false,
+                            "description": "Optional state or command-error assertions after a step settles."
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": ["command"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "event": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": ["window_added"]
+                              },
+                              "window": {
                                 "type": "object",
-                                "required": [],
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "maxLength": 128,
+                                    "description": "A non-empty portable identifier.",
+                                    "minLength": 1
+                                  },
+                                  "frame": {
+                                    "type": "object",
+                                    "properties": {
+                                      "x": {
+                                        "type": "number",
+                                        "minimum": -10000000,
+                                        "maximum": 10000000,
+                                        "description": "A finite screen coordinate."
+                                      },
+                                      "y": {
+                                        "type": "number",
+                                        "minimum": -10000000,
+                                        "maximum": 10000000,
+                                        "description": "A finite screen coordinate."
+                                      },
+                                      "width": {
+                                        "type": "number",
+                                        "minimum": 5e-324,
+                                        "maximum": 10000000,
+                                        "description": "A positive finite screen dimension."
+                                      },
+                                      "height": {
+                                        "type": "number",
+                                        "minimum": 5e-324,
+                                        "maximum": 10000000,
+                                        "description": "A positive finite screen dimension."
+                                      }
+                                    },
+                                    "required": ["x", "y", "width", "height"],
+                                    "additionalProperties": false,
+                                    "description": "A physical screen rectangle.",
+                                    "examples": [
+                                      {
+                                        "x": 80,
+                                        "y": 60,
+                                        "width": 960,
+                                        "height": 720
+                                      }
+                                    ]
+                                  },
+                                  "title": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 512,
+                                        "description": "A display title; it may contain sensitive text."
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "bundleId": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 512,
+                                        "description": "An application bundle identifier."
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "role": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 128,
+                                        "description": "A platform accessibility role."
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "subrole": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 128,
+                                        "description": "A platform accessibility subrole."
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "constraints": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "minWidth": {
+                                            "anyOf": [
+                                              {
+                                                "type": "number",
+                                                "minimum": 5e-324,
+                                                "maximum": 10000000,
+                                                "description": "A positive finite screen dimension."
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "maxWidth": {
+                                            "anyOf": [
+                                              {
+                                                "type": "number",
+                                                "minimum": 5e-324,
+                                                "maximum": 10000000,
+                                                "description": "A positive finite screen dimension."
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "minHeight": {
+                                            "anyOf": [
+                                              {
+                                                "type": "number",
+                                                "minimum": 5e-324,
+                                                "maximum": 10000000,
+                                                "description": "A positive finite screen dimension."
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "maxHeight": {
+                                            "anyOf": [
+                                              {
+                                                "type": "number",
+                                                "minimum": 5e-324,
+                                                "maximum": 10000000,
+                                                "description": "A positive finite screen dimension."
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        "additionalProperties": false,
+                                        "description": "Known physical size limits. Each limit is independent."
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "minimized": {
+                                    "anyOf": [
+                                      {
+                                        "type": "boolean"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "hidden": {
+                                    "anyOf": [
+                                      {
+                                        "type": "boolean"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "fullscreen": {
+                                    "anyOf": [
+                                      {
+                                        "type": "boolean"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": ["id", "frame"],
+                                "additionalProperties": false,
+                                "description": "Physical window facts; workspace and floating policy are intentionally absent."
+                              },
+                              "focus": {
+                                "anyOf": [
+                                  {
+                                    "type": "boolean"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "description": "Focus the new window within the same step, before layout settles. Omission retains ordinary background-add behavior."
+                              }
+                            },
+                            "required": ["kind", "window"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": ["window_changed"]
+                              },
+                              "window": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "maxLength": 128,
+                                    "description": "A non-empty portable identifier.",
+                                    "minLength": 1
+                                  },
+                                  "frame": {
+                                    "type": "object",
+                                    "properties": {
+                                      "x": {
+                                        "type": "number",
+                                        "minimum": -10000000,
+                                        "maximum": 10000000,
+                                        "description": "A finite screen coordinate."
+                                      },
+                                      "y": {
+                                        "type": "number",
+                                        "minimum": -10000000,
+                                        "maximum": 10000000,
+                                        "description": "A finite screen coordinate."
+                                      },
+                                      "width": {
+                                        "type": "number",
+                                        "minimum": 5e-324,
+                                        "maximum": 10000000,
+                                        "description": "A positive finite screen dimension."
+                                      },
+                                      "height": {
+                                        "type": "number",
+                                        "minimum": 5e-324,
+                                        "maximum": 10000000,
+                                        "description": "A positive finite screen dimension."
+                                      }
+                                    },
+                                    "required": ["x", "y", "width", "height"],
+                                    "additionalProperties": false,
+                                    "description": "A physical screen rectangle.",
+                                    "examples": [
+                                      {
+                                        "x": 80,
+                                        "y": 60,
+                                        "width": 960,
+                                        "height": 720
+                                      }
+                                    ]
+                                  },
+                                  "title": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 512,
+                                        "description": "A display title; it may contain sensitive text."
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "bundleId": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 512,
+                                        "description": "An application bundle identifier."
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "role": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 128,
+                                        "description": "A platform accessibility role."
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "subrole": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 128,
+                                        "description": "A platform accessibility subrole."
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "constraints": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "minWidth": {
+                                            "anyOf": [
+                                              {
+                                                "type": "number",
+                                                "minimum": 5e-324,
+                                                "maximum": 10000000,
+                                                "description": "A positive finite screen dimension."
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "maxWidth": {
+                                            "anyOf": [
+                                              {
+                                                "type": "number",
+                                                "minimum": 5e-324,
+                                                "maximum": 10000000,
+                                                "description": "A positive finite screen dimension."
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "minHeight": {
+                                            "anyOf": [
+                                              {
+                                                "type": "number",
+                                                "minimum": 5e-324,
+                                                "maximum": 10000000,
+                                                "description": "A positive finite screen dimension."
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "maxHeight": {
+                                            "anyOf": [
+                                              {
+                                                "type": "number",
+                                                "minimum": 5e-324,
+                                                "maximum": 10000000,
+                                                "description": "A positive finite screen dimension."
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        "additionalProperties": false,
+                                        "description": "Known physical size limits. Each limit is independent."
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "minimized": {
+                                    "anyOf": [
+                                      {
+                                        "type": "boolean"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "hidden": {
+                                    "anyOf": [
+                                      {
+                                        "type": "boolean"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "fullscreen": {
+                                    "anyOf": [
+                                      {
+                                        "type": "boolean"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": ["id", "frame"],
+                                "additionalProperties": false,
+                                "description": "Physical window facts; workspace and floating policy are intentionally absent."
+                              }
+                            },
+                            "required": ["kind", "window"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": ["window_dragged"]
+                              },
+                              "windowId": {
+                                "type": "string",
+                                "maxLength": 128,
+                                "description": "A non-empty portable identifier.",
+                                "minLength": 1
+                              },
+                              "displayId": {
+                                "type": "string",
+                                "maxLength": 128,
+                                "description": "A non-empty portable identifier.",
+                                "minLength": 1
+                              },
+                              "startFrame": {
+                                "type": "object",
                                 "properties": {
                                   "x": {
                                     "type": "number",
-                                    "description": "A finite screen coordinate.",
-                                    "title": "between(-10000000, 10000000)",
                                     "minimum": -10000000,
-                                    "maximum": 10000000
+                                    "maximum": 10000000,
+                                    "description": "A finite screen coordinate."
                                   },
                                   "y": {
                                     "type": "number",
-                                    "description": "A finite screen coordinate.",
-                                    "title": "between(-10000000, 10000000)",
                                     "minimum": -10000000,
-                                    "maximum": 10000000
+                                    "maximum": 10000000,
+                                    "description": "A finite screen coordinate."
                                   },
                                   "width": {
                                     "type": "number",
-                                    "description": "A positive finite screen dimension.",
-                                    "title": "between(5e-324, 10000000)",
                                     "minimum": 5e-324,
-                                    "maximum": 10000000
+                                    "maximum": 10000000,
+                                    "description": "A positive finite screen dimension."
                                   },
                                   "height": {
                                     "type": "number",
-                                    "description": "A positive finite screen dimension.",
-                                    "title": "between(5e-324, 10000000)",
                                     "minimum": 5e-324,
-                                    "maximum": 10000000
+                                    "maximum": 10000000,
+                                    "description": "A positive finite screen dimension."
                                   }
                                 },
+                                "required": ["x", "y", "width", "height"],
                                 "additionalProperties": false,
-                                "description": "The frame fields that must match."
+                                "description": "A physical screen rectangle.",
+                                "examples": [
+                                  {
+                                    "x": 80,
+                                    "y": 60,
+                                    "width": 960,
+                                    "height": 720
+                                  }
+                                ]
+                              },
+                              "from": {
+                                "type": "object",
+                                "properties": {
+                                  "x": {
+                                    "type": "number",
+                                    "minimum": -10000000,
+                                    "maximum": 10000000,
+                                    "description": "A finite screen coordinate."
+                                  },
+                                  "y": {
+                                    "type": "number",
+                                    "minimum": -10000000,
+                                    "maximum": 10000000,
+                                    "description": "A finite screen coordinate."
+                                  }
+                                },
+                                "required": ["x", "y"],
+                                "additionalProperties": false,
+                                "description": "A bounded pointer position in screen coordinates."
+                              },
+                              "to": {
+                                "type": "object",
+                                "properties": {
+                                  "x": {
+                                    "type": "number",
+                                    "minimum": -10000000,
+                                    "maximum": 10000000,
+                                    "description": "A finite screen coordinate."
+                                  },
+                                  "y": {
+                                    "type": "number",
+                                    "minimum": -10000000,
+                                    "maximum": 10000000,
+                                    "description": "A finite screen coordinate."
+                                  }
+                                },
+                                "required": ["x", "y"],
+                                "additionalProperties": false,
+                                "description": "A bounded pointer position in screen coordinates."
+                              },
+                              "duration": {
+                                "type": "number",
+                                "minimum": 1,
+                                "maximum": 60000,
+                                "description": "The finite attempted drag duration in milliseconds."
                               }
                             },
+                            "required": [
+                              "kind",
+                              "windowId",
+                              "displayId",
+                              "startFrame",
+                              "from",
+                              "to",
+                              "duration"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": ["window_removed"]
+                              },
+                              "windowId": {
+                                "type": "string",
+                                "maxLength": 128,
+                                "description": "A non-empty portable identifier.",
+                                "minLength": 1
+                              }
+                            },
+                            "required": ["kind", "windowId"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": ["focus_changed"]
+                              },
+                              "windowId": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 128,
+                                    "description": "A non-empty portable identifier.",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": ["kind", "windowId"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": ["topology_changed"]
+                              },
+                              "topology": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string",
+                                      "maxLength": 128,
+                                      "description": "A non-empty portable identifier.",
+                                      "minLength": 1
+                                    },
+                                    "frame": {
+                                      "type": "object",
+                                      "properties": {
+                                        "x": {
+                                          "type": "number",
+                                          "minimum": -10000000,
+                                          "maximum": 10000000,
+                                          "description": "A finite screen coordinate."
+                                        },
+                                        "y": {
+                                          "type": "number",
+                                          "minimum": -10000000,
+                                          "maximum": 10000000,
+                                          "description": "A finite screen coordinate."
+                                        },
+                                        "width": {
+                                          "type": "number",
+                                          "minimum": 5e-324,
+                                          "maximum": 10000000,
+                                          "description": "A positive finite screen dimension."
+                                        },
+                                        "height": {
+                                          "type": "number",
+                                          "minimum": 5e-324,
+                                          "maximum": 10000000,
+                                          "description": "A positive finite screen dimension."
+                                        }
+                                      },
+                                      "required": ["x", "y", "width", "height"],
+                                      "additionalProperties": false,
+                                      "description": "A physical screen rectangle.",
+                                      "examples": [
+                                        {
+                                          "x": 80,
+                                          "y": 60,
+                                          "width": 960,
+                                          "height": 720
+                                        }
+                                      ]
+                                    },
+                                    "workArea": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "x": {
+                                              "type": "number",
+                                              "minimum": -10000000,
+                                              "maximum": 10000000,
+                                              "description": "A finite screen coordinate."
+                                            },
+                                            "y": {
+                                              "type": "number",
+                                              "minimum": -10000000,
+                                              "maximum": 10000000,
+                                              "description": "A finite screen coordinate."
+                                            },
+                                            "width": {
+                                              "type": "number",
+                                              "minimum": 5e-324,
+                                              "maximum": 10000000,
+                                              "description": "A positive finite screen dimension."
+                                            },
+                                            "height": {
+                                              "type": "number",
+                                              "minimum": 5e-324,
+                                              "maximum": 10000000,
+                                              "description": "A positive finite screen dimension."
+                                            }
+                                          },
+                                          "required": ["x", "y", "width", "height"],
+                                          "additionalProperties": false,
+                                          "description": "A physical screen rectangle.",
+                                          "examples": [
+                                            {
+                                              "x": 80,
+                                              "y": 60,
+                                              "width": 960,
+                                              "height": 720
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "scale": {
+                                      "anyOf": [
+                                        {
+                                          "type": "number",
+                                          "minimum": 5e-324,
+                                          "maximum": 10000000,
+                                          "description": "A positive finite screen dimension."
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "primary": {
+                                      "anyOf": [
+                                        {
+                                          "type": "boolean"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": ["id", "frame"],
+                                  "additionalProperties": false,
+                                  "description": "Physical facts about a connected display."
+                                },
+                                "maxItems": 16
+                              }
+                            },
+                            "required": ["kind", "topology"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": ["space_changed"]
+                              }
+                            },
+                            "required": ["kind"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": ["sleep"]
+                              }
+                            },
+                            "required": ["kind"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": ["wake"]
+                              }
+                            },
+                            "required": ["kind"],
                             "additionalProperties": false
                           }
-                        },
-                        "propertyNames": {
-                          "type": "string",
-                          "description": "a string matching the pattern ^(?!__proto__$).*$",
-                          "title": "minLength(1)",
-                          "maxLength": 128,
-                          "minLength": 1,
-                          "pattern": "^(?!__proto__$).*$"
-                        },
-                        "description": "Expected windows, limited to 100 identifiers.",
-                        "maxProperties": 100
+                        ],
+                        "description": "A simplified physical platform event."
                       },
-                      "error": {
-                        "type": "string",
-                        "description": "The expected command error code.",
-                        "title": "maxLength(128)",
-                        "maxLength": 128
+                      "playback": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": ["start"]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "The first playback step. Earlier steps execute and validate during session creation. At most one marker is allowed; without a marker playback begins at the first step."
+                      },
+                      "caption": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 2000,
+                            "description": "Presentation text shown with this step."
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "duration": {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60000,
+                            "description": "Presentation duration in milliseconds."
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "expect": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "focusedWindow": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 128,
+                                    "description": "A non-empty portable identifier.",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "null"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "focusedWorkspace": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 128,
+                                    "description": "A non-empty workspace name, or null when unassigned.",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "null"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "paused": {
+                                "anyOf": [
+                                  {
+                                    "type": "boolean"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "wmRunning": {
+                                "anyOf": [
+                                  {
+                                    "type": "boolean"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "windows": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string",
+                                      "maxLength": 128,
+                                      "description": "A non-empty portable identifier.",
+                                      "minLength": 1
+                                    },
+                                    "additionalProperties": {
+                                      "type": "object",
+                                      "properties": {
+                                        "exists": {
+                                          "anyOf": [
+                                            {
+                                              "type": "boolean"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "workspace": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "maxLength": 128,
+                                              "description": "A non-empty workspace name, or null when unassigned.",
+                                              "minLength": 1
+                                            },
+                                            {
+                                              "type": "null"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "floating": {
+                                          "anyOf": [
+                                            {
+                                              "type": "boolean"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "frame": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "x": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "number",
+                                                      "minimum": -10000000,
+                                                      "maximum": 10000000,
+                                                      "description": "A finite screen coordinate."
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ]
+                                                },
+                                                "y": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "number",
+                                                      "minimum": -10000000,
+                                                      "maximum": 10000000,
+                                                      "description": "A finite screen coordinate."
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ]
+                                                },
+                                                "width": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "number",
+                                                      "minimum": 5e-324,
+                                                      "maximum": 10000000,
+                                                      "description": "A positive finite screen dimension."
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ]
+                                                },
+                                                "height": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "number",
+                                                      "minimum": 5e-324,
+                                                      "maximum": 10000000,
+                                                      "description": "A positive finite screen dimension."
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ]
+                                                }
+                                              },
+                                              "additionalProperties": false,
+                                              "description": "The frame fields that must match."
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "additionalProperties": false
+                                    },
+                                    "description": "Expected windows, limited to 100 identifiers.",
+                                    "maxProperties": 100
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "error": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 128,
+                                    "description": "The expected command error code."
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "additionalProperties": false,
+                            "description": "Optional state or command-error assertions after a step settles."
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
-                    "additionalProperties": false,
-                    "description": "Optional state or command-error assertions after a step settles."
+                    "required": ["event"],
+                    "additionalProperties": false
                   }
-                },
-                "additionalProperties": false
-              }
-            ],
-            "description": "Exactly one command or event plus optional presentation and assertions."
-          },
-          "description": "an array of at most 500 item(s)",
-          "title": "maxItems(500)",
-          "maxItems": 500
+                ],
+                "description": "Exactly one command or event plus optional presentation and assertions."
+              },
+              "maxItems": 500
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
+      "required": ["state"],
       "additionalProperties": false,
-      "description": "A portable, data-only initial layout and deterministic sequence of commands or events.",
-      "title": "Paneform layout scenario"
+      "title": "Paneform layout scenario",
+      "description": "A portable, data-only initial layout and deterministic sequence of commands or events."
     }
   },
   "$ref": "#/$defs/LayoutScenario",

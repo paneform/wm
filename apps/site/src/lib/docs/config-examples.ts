@@ -8,8 +8,7 @@ import {
   isEngineCommand,
 } from "@paneform/layout";
 import type { Config } from "@paneform/layout";
-import type { ParseError } from "effect/ParseResult";
-import { Either, Schema } from "effect";
+import { Result, Schema } from "effect";
 
 export interface ConfigFieldTable {
   readonly headers: readonly [string, string];
@@ -114,7 +113,7 @@ export const configFieldDocs: readonly [
   },
 ];
 
-function fail(key: string, detail: ParseError): Error {
+function fail(key: string, detail: Schema.SchemaError): Error {
   return new Error(`example for ${key} does not match its schema: ${String(detail)}`);
 }
 
@@ -122,26 +121,26 @@ function fail(key: string, detail: ParseError): Error {
 export const validateConfigFieldDoc = (field: ConfigFieldDoc): void => {
   switch (field.key) {
     case "defaults": {
-      const decoded = Schema.decodeUnknownEither(GlobalDefaultsSchema)(field.example);
-      if (Either.isLeft(decoded)) throw fail(field.key, decoded.left);
+      const decoded = Schema.decodeUnknownResult(GlobalDefaultsSchema)(field.example);
+      if (Result.isFailure(decoded)) throw fail(field.key, decoded.failure);
       return;
     }
     case "displays": {
-      const decoded = Schema.decodeUnknownEither(Schema.Array(DisplayConfigSchema))(field.example);
-      if (Either.isLeft(decoded)) throw fail(field.key, decoded.left);
+      const decoded = Schema.decodeUnknownResult(Schema.Array(DisplayConfigSchema))(field.example);
+      if (Result.isFailure(decoded)) throw fail(field.key, decoded.failure);
       return;
     }
     case "workspaces": {
-      const decoded = Schema.decodeUnknownEither(Schema.Array(WorkspaceConfigSchema))(
+      const decoded = Schema.decodeUnknownResult(Schema.Array(WorkspaceConfigSchema))(
         field.example,
       );
-      if (Either.isLeft(decoded)) throw fail(field.key, decoded.left);
+      if (Result.isFailure(decoded)) throw fail(field.key, decoded.failure);
       return;
     }
     case "keybinds": {
-      const decoded = Schema.decodeUnknownEither(KeybindsSchema)(field.example);
-      if (Either.isLeft(decoded)) throw fail(field.key, decoded.left);
-      for (const action of Object.values(decoded.right)) {
+      const decoded = Schema.decodeUnknownResult(KeybindsSchema)(field.example);
+      if (Result.isFailure(decoded)) throw fail(field.key, decoded.failure);
+      for (const action of Object.values(decoded.success)) {
         const parsed = parseCommandText(action);
         if (!parsed.ok) throw new Error(`Invalid keybind example: ${parsed.error.message}`);
         if (!isEngineCommand(parsed.value))
@@ -150,8 +149,8 @@ export const validateConfigFieldDoc = (field: ConfigFieldDoc): void => {
       return;
     }
     case "experiments": {
-      const decoded = Schema.decodeUnknownEither(ExperimentsSchema)(field.example);
-      if (Either.isLeft(decoded)) throw fail(field.key, decoded.left);
+      const decoded = Schema.decodeUnknownResult(ExperimentsSchema)(field.example);
+      if (Result.isFailure(decoded)) throw fail(field.key, decoded.failure);
       return;
     }
   }

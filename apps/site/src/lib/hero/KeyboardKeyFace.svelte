@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { KeyboardKey } from "$lib/design/tokens.js";
+  import type { KeyboardKey } from "#lib/design/tokens.js";
 
   let {
     keyData,

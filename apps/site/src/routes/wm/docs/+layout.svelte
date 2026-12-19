@@ -3,13 +3,13 @@
   import { afterNavigate } from "$app/navigation";
   import { onMount, tick } from "svelte";
   import { setContext } from "svelte";
-  import { commandNavigation, conceptLinks, docsBase, guideLinks, searchEntries } from "$lib/docs/navigation.js";
-  import CommandNavigation from "$lib/docs/CommandNavigation.svelte";
-  import SiteHeader from "$lib/hero/SiteHeader.svelte";
-  import SiteFooter from "$lib/hero/SiteFooter.svelte";
-  import DocsToc from "$lib/docs/DocsToc.svelte";
-  import "$lib/docs/docs.css";
-  import { enhanceHeadingAnchors } from "$lib/docs/heading-anchors.js";
+  import { commandNavigation, conceptLinks, docsBase, guideLinks, searchEntries } from "#lib/docs/navigation.js";
+  import CommandNavigation from "#lib/docs/CommandNavigation.svelte";
+  import SiteHeader from "#lib/hero/SiteHeader.svelte";
+  import SiteFooter from "#lib/hero/SiteFooter.svelte";
+  import DocsToc from "#lib/docs/DocsToc.svelte";
+  import "#lib/docs/docs.css";
+  import { enhanceHeadingAnchors } from "#lib/docs/heading-anchors.js";
 
   let { children, data } = $props();
   setContext("docs-playground", () => data.playgroundEnabled);

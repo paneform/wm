@@ -27,7 +27,7 @@ export const createTestClock = (startMs = 0): TestClock => {
   return {
     now: () => now,
     sleep(millis) {
-      return Effect.async<void>((resume) => {
+      return Effect.callback<void>((resume) => {
         order += 1;
         const wake: Wake = { at: now + millis, order, resume, cancelled: false };
         wakes.push(wake);

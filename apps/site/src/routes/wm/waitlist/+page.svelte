@@ -1,6 +1,6 @@
 <script lang="ts">
-  import WaitlistPage from "$lib/hero/WaitlistPage.svelte";
-  import SocialMetadata from "$lib/hero/SocialMetadata.svelte";
+  import WaitlistPage from "#lib/hero/WaitlistPage.svelte";
+  import SocialMetadata from "#lib/hero/SocialMetadata.svelte";
   function interact() {
     if (window.parent !== window) window.parent.postMessage({ type: "wm-waitlist-interaction" }, window.location.origin);
   }

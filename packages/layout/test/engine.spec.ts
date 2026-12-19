@@ -697,7 +697,7 @@ describe("engine pipeline (fake platform)", () => {
           const write = adapter.setWindowPosition(id, point, expected);
           if (!armed || suspended) return write;
           suspended = true;
-          return Effect.zipRight(write, Effect.never);
+          return Effect.andThen(write, Effect.never);
         },
       }),
     );

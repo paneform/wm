@@ -131,9 +131,9 @@ describe("reconciliation convergence", () => {
     fake.nudgeSilent(id, { x: 20, width: 500 });
     refusing = true;
 
-    const result = await Effect.runPromise(Effect.either(engine.execute({ type: "reconcile" })));
-    expect(result._tag).toBe("Left");
-    if (result._tag === "Left") expect(result.left.code).toBe("timeout");
+    const result = await Effect.runPromise(Effect.result(engine.execute({ type: "reconcile" })));
+    expect(result._tag).toBe("Failure");
+    if (result._tag === "Failure") expect(result.failure.code).toBe("timeout");
 
     expect((await Effect.runPromise(engine.state())).health).toBe("degraded");
     await Effect.runPromise(engine.stop());
@@ -161,10 +161,10 @@ describe("reconciliation convergence", () => {
         Stream.runForEach((event) => Effect.sync(() => reconciliations.push(event))),
       ),
     );
-    await Effect.runPromise(Effect.yieldNow());
+    await Effect.runPromise(Effect.yieldNow);
 
-    const result = await Effect.runPromise(Effect.either(engine.execute({ type: "reconcile" })));
-    expect(result._tag).toBe("Left");
+    const result = await Effect.runPromise(Effect.result(engine.execute({ type: "reconcile" })));
+    expect(result._tag).toBe("Failure");
     expect(reconciliations).toEqual([]);
     expect((await Effect.runPromise(engine.state())).health).toBe("degraded");
     await Effect.runPromise(Fiber.interrupt(collector));

@@ -146,7 +146,7 @@ const expectInvalidMoveDestination = async (mode: "bsp" | "floating"): Promise<v
   const beforeWrites = fake.writes().length;
   disconnectOnRefresh = true;
   const result = await Effect.runPromise(
-    Effect.either(
+    Effect.result(
       engine.execute({
         type: "moveWorkspaceToDisplay",
         workspace: "1",
@@ -155,8 +155,9 @@ const expectInvalidMoveDestination = async (mode: "bsp" | "floating"): Promise<v
     ),
   );
 
-  expect(result._tag).toBe("Left");
-  if (result._tag === "Left") expect(result.left).toMatchObject({ code: "topology_unstable" });
+  expect(result._tag).toBe("Failure");
+  if (result._tag === "Failure")
+    expect(result.failure).toMatchObject({ code: "topology_unstable" });
   expect(fake.writes()).toHaveLength(beforeWrites);
   expect(fake.frameOf(windowId)).toEqual(beforeFrame);
   const after = await Effect.runPromise(engine.state());

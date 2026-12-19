@@ -1,7 +1,7 @@
 <script lang="ts">
   import { GLOBAL_DEFAULT_SETTINGS } from "@paneform/layout";
-  import { configFieldDocs } from "$lib/docs/config-examples.js";
-  import { configReference, flattenReference } from "$lib/docs/config-reference.js";
+  import { configFieldDocs } from "#lib/docs/config-examples.js";
+  import { configReference, flattenReference } from "#lib/docs/config-reference.js";
 
   const { name, preferredDisplay, assign, ...effectiveDefaults } = GLOBAL_DEFAULT_SETTINGS;
 

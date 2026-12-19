@@ -1,8 +1,8 @@
 <script lang="ts">
   import { commandDocs } from "@paneform/layout";
-  import { commandHref } from "$lib/docs/navigation.js";
-  import DemoStage from "$lib/docs/DemoStage.svelte";
-  import { demosForCommand } from "$lib/docs/demo-data.js";
+  import { commandHref } from "#lib/docs/navigation.js";
+  import DemoStage from "#lib/docs/DemoStage.svelte";
+  import { demosForCommand } from "#lib/docs/demo-data.js";
 </script>
 <p class="docs-breadcrumb">Docs / Overview</p>
 <h1>Make room for everything.</h1>

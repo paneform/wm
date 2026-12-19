@@ -1,4 +1,15 @@
-import { Deferred, Effect, Either, Exit, Fiber, FiberSet, Schema, Scope, Stream } from "effect";
+import {
+  Deferred,
+  Effect,
+  Result,
+  Exit,
+  Fiber,
+  FiberSet,
+  Schema,
+  Scope,
+  Semaphore,
+  Stream,
+} from "effect";
 import type { ConfigSource, PlatformAdapter, Clock } from "./platform.js";
 import {
   TopologyObservation,
@@ -200,25 +211,25 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
   Effect.gen(function* () {
     const { adapter, configSource, clock, observationStore } = options;
 
-    const loadedObservations: Either.Either<ObservationSnapshot | null, ObservationStoreError> =
+    const loadedObservations: Result.Result<ObservationSnapshot | null, ObservationStoreError> =
       observationStore === undefined
-        ? Either.right(null)
-        : yield* Effect.either(observationStore.load());
-    let observationStoreFailed = loadedObservations._tag === "Left";
+        ? Result.succeed(null)
+        : yield* Effect.result(observationStore.load());
+    let observationStoreFailed = loadedObservations._tag === "Failure";
     let observationRevision = "memory";
     let initialLearning = emptyLearningStore();
     let initialWorkspaceState: WorkspacePersistentState | undefined;
-    if (loadedObservations._tag === "Right" && loadedObservations.right !== null) {
+    if (loadedObservations._tag === "Success" && loadedObservations.success !== null) {
       try {
         if (
-          loadedObservations.right.revision.length === 0 ||
-          loadedObservations.right.revision.length > 256
+          loadedObservations.success.revision.length === 0 ||
+          loadedObservations.success.revision.length > 256
         ) {
           throw new ObservationStoreError("invalid", "observation revision is invalid");
         }
-        initialLearning = learningFromObservationDocument(loadedObservations.right.document);
-        initialWorkspaceState = loadedObservations.right.document.workspaceState;
-        observationRevision = loadedObservations.right.revision;
+        initialLearning = learningFromObservationDocument(loadedObservations.success.document);
+        initialWorkspaceState = loadedObservations.success.document.workspaceState;
+        observationRevision = loadedObservations.success.revision;
       } catch {
         observationStoreFailed = true;
       }
@@ -256,7 +267,22 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
     >();
     const health: HealthRef = { state: "healthy", issues: [] };
     const operationScope = yield* Scope.make();
-    const fibers = yield* FiberSet.make().pipe(Scope.extend(operationScope));
+    const fibers = yield* FiberSet.make().pipe(Scope.provide(operationScope));
+    // Effect 3 started FiberSet fibers on the next scheduler microtask. Effect 4
+    // starts them synchronously unless deferred, and its default dispatcher
+    // uses setImmediate for deferred starts. Flush the parent dispatcher on the
+    // next microtask so background fibers keep the original scheduling order
+    // relative to transactions and Effect race timeouts.
+    const forkInSet = <A, E>(
+      effect: Effect.Effect<A, E>,
+    ): Effect.Effect<Fiber.Fiber<A, E>, never, never> =>
+      Effect.withFiber((parent) =>
+        Effect.tap(FiberSet.run(fibers, effect, { startImmediately: false }), () =>
+          Effect.sync(() => {
+            void Promise.resolve().then(() => parent.currentDispatcher.flush());
+          }),
+        ),
+      );
     /**
      * Focus tracking (review round 2, issue 6): the authoritative engine
      * intent lives in `world.focusIntent` (atomic with every swap). This
@@ -341,7 +367,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
       onDiagnostic: () => {},
     });
     /** Exclusive command/reconcile mutex (review round 3, issue 6). */
-    const reconcileGate = yield* Effect.makeSemaphore(1);
+    const reconcileGate = yield* Semaphore.make(1);
     const stopDone = yield* Deferred.make<ShutdownReport>();
     let reconciling = false;
     let reconcileAgain = false;
@@ -407,7 +433,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
     const validatedTopology = (): Effect.Effect<TopologyObservation, string> =>
       Effect.mapError(
         Effect.flatMap(adapter.getTopology(), (raw) =>
-          Schema.decodeUnknown(TopologyObservation)(raw),
+          Schema.decodeUnknownEffect(TopologyObservation)(raw),
         ),
         () => "invalid topology observation",
       );
@@ -421,7 +447,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
               unavailableWindowIds: [],
               closedWindowIds: [],
             })),
-          (raw) => Schema.decodeUnknown(WindowInventory)(raw),
+          (raw) => Schema.decodeUnknownEffect(WindowInventory)(raw),
         ),
         () => "invalid window observations",
       );
@@ -432,8 +458,8 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
     const startupWindows = (): Effect.Effect<ReadonlyArray<WindowObservation>, string> =>
       Effect.gen(function* () {
         for (let attempt = 0; attempt < 20; attempt += 1) {
-          const result = yield* Effect.either(validatedWindows());
-          if (result._tag === "Right") return result.right;
+          const result = yield* Effect.result(validatedWindows());
+          if (result._tag === "Success") return result.success;
           yield* clock.sleep(250);
         }
         return yield* validatedWindows();
@@ -553,14 +579,14 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                 ? error
                 : new ObservationStoreError("invalid", String(error)),
           });
-          const saved = yield* Effect.either(observationStore.save(observationRevision, document));
-          if (saved._tag === "Right") {
+          const saved = yield* Effect.result(observationStore.save(observationRevision, document));
+          if (saved._tag === "Success") {
             const installed = yield* Effect.try({
               try: () => {
-                if (saved.right.revision.length === 0 || saved.right.revision.length > 256) {
+                if (saved.success.revision.length === 0 || saved.success.revision.length > 256) {
                   throw new ObservationStoreError("invalid", "observation revision is invalid");
                 }
-                return learningFromObservationDocument(saved.right.document);
+                return learningFromObservationDocument(saved.success.document);
               },
               catch: (error) =>
                 error instanceof ObservationStoreError
@@ -569,15 +595,15 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
             });
             learning = installed;
             persistedLearning = learning;
-            observationRevision = saved.right.revision;
+            observationRevision = saved.success.revision;
             learningDirty = false;
             lastSavedWorkspaceStateJson = workspaceStateJson;
             observationStoreFailed = false;
             syncProfiles();
             return;
           }
-          if (saved.left.code === "durability" && saved.left.committed !== undefined) {
-            const committed = saved.left.committed;
+          if (saved.failure.code === "durability" && saved.failure.committed !== undefined) {
+            const committed = saved.failure.committed;
             const installed = yield* Effect.try({
               try: () => {
                 if (committed.revision.length === 0 || committed.revision.length > 256) {
@@ -600,11 +626,11 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
             setHealth("degraded", "observation_store_durability");
             return;
           }
-          if (saved.left.code === "busy" && attempt < 3) {
+          if (saved.failure.code === "busy" && attempt < 3) {
             yield* clock.sleep(25 * (attempt + 1));
             continue;
           }
-          if (saved.left.code === "conflict" && attempt < 3) {
+          if (saved.failure.code === "conflict" && attempt < 3) {
             const remoteSnapshot = yield* observationStore.load();
             const remote = yield* Effect.try({
               try: () => {
@@ -626,13 +652,13 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
             syncProfiles();
             continue;
           }
-          return yield* Effect.fail(saved.left);
+          return yield* Effect.fail(saved.failure);
         }
       });
     };
 
     const persistLearningBestEffort = (): Effect.Effect<void> =>
-      Effect.catchAll(persistLearning(), (error) =>
+      Effect.catch(persistLearning(), (error) =>
         Effect.sync(() => {
           learning = persistedLearning;
           learningDirty = false;
@@ -897,22 +923,22 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
         const request: Mutable<GeometryRequest> = { windowId, frame };
         if (tolerance !== undefined) request.tolerance = tolerance;
         if (parkingDisplayId !== undefined) request.acceptance = "parkingStablePositionClamp";
-        const result = yield* Effect.either(
+        const result = yield* Effect.result(
           applyGeometryRequest(
             { adapter, clock },
             request,
             geometryContextFor(observation, expectedIdentity),
           ),
         );
-        if (result._tag === "Left") {
+        if (result._tag === "Failure") {
           // An AX messaging timeout is evidence of a stalled app — record it.
           // It must never feed constraint learning (only "rejected" does).
-          if (result.left.code === "unresponsive") {
+          if (result.failure.code === "unresponsive") {
             bus.publish("diagnostic", {
               code: "write_unresponsive",
-              detail: `window ${windowId} (pid ${observation.pid}): ${result.left.detail ?? "AX messaging timed out"}${
-                result.left.durationMs !== undefined
-                  ? ` after ${Math.round(result.left.durationMs)}ms`
+              detail: `window ${windowId} (pid ${observation.pid}): ${result.failure.detail ?? "AX messaging timed out"}${
+                result.failure.durationMs !== undefined
+                  ? ` after ${Math.round(result.failure.durationMs)}ms`
                   : ""
               }`,
             });
@@ -921,35 +947,39 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
           // A stalled app cannot refuse anything: rejected evidence during a
           // stall is an unanswered mutation, not a clamp (bean wm-ixs4).
           const key = profileKeyOfObs(observation);
-          if (key !== null && result.left.code === "rejected" && result.left.appStalled !== true) {
+          if (
+            key !== null &&
+            result.failure.code === "rejected" &&
+            result.failure.appStalled !== true
+          ) {
             setLearning(markCooperation(learning, key, true));
           }
           if (
-            result.left.code === "rejected" &&
-            result.left.appStalled !== true &&
-            result.left.observed !== undefined &&
-            result.left.stable === true &&
-            (result.left.stableReads ?? 0) >= 3 &&
+            result.failure.code === "rejected" &&
+            result.failure.appStalled !== true &&
+            result.failure.observed !== undefined &&
+            result.failure.stable === true &&
+            (result.failure.stableReads ?? 0) >= 3 &&
             observation.capabilities.resizable === "supported" &&
-            Math.abs(result.left.observed.x - frame.x) <= (tolerance ?? DEFAULT_TOLERANCE) &&
-            Math.abs(result.left.observed.y - frame.y) <= (tolerance ?? DEFAULT_TOLERANCE)
+            Math.abs(result.failure.observed.x - frame.x) <= (tolerance ?? DEFAULT_TOLERANCE) &&
+            Math.abs(result.failure.observed.y - frame.y) <= (tolerance ?? DEFAULT_TOLERANCE)
           ) {
             learnFrom(
               observation,
               frame,
               "stableClamp",
-              result.left.observed,
-              result.left.stableReads,
+              result.failure.observed,
+              result.failure.stableReads,
               true,
             );
           }
           if (
-            result.left.code === "rejected" &&
-            result.left.observed !== undefined &&
-            result.left.stable === true &&
-            (result.left.stableReads ?? 0) >= 3
+            result.failure.code === "rejected" &&
+            result.failure.observed !== undefined &&
+            result.failure.stable === true &&
+            (result.failure.stableReads ?? 0) >= 3
           ) {
-            const observed = result.left.observed;
+            const observed = result.failure.observed;
             const failedAxes = (["x", "y"] as const).filter(
               (axis) =>
                 Math.abs(frame[axis] - observation.frame[axis]) >
@@ -973,14 +1003,14 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
               });
             }
           }
-          return yield* Effect.fail(stepFailure(result.left));
+          return yield* Effect.fail(stepFailure(result.failure));
         }
         if (
           parkingDisplayId !== undefined &&
           (parkingDisplays.some((display) =>
-            containsPoint(display.frame, center(result.right.frame)),
+            containsPoint(display.frame, center(result.success.frame)),
           ) ||
-            !cornerFeasible(result.right.frame, parkingDisplayId, parkingDisplays))
+            !cornerFeasible(result.success.frame, parkingDisplayId, parkingDisplays))
         ) {
           return yield* Effect.fail<StepFailure>({
             code: "geometry_rejected",
@@ -990,25 +1020,26 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
         learnFrom(
           observation,
           frame,
-          result.right.outcome,
-          result.right.frame,
-          result.right.outcome === "stableClamp" ? result.right.attemptsUsed : 1,
-          result.right.learningConfirmed,
-          result.right.learning,
+          result.success.outcome,
+          result.success.frame,
+          result.success.outcome === "stableClamp" ? result.success.attemptsUsed : 1,
+          result.success.learningConfirmed,
+          result.success.learning,
         );
-        if (result.right.outcome === "progressing") {
+        if (result.success.outcome === "progressing") {
           bus.publish("diagnostic", {
             code: "geometry_progressing",
             detail: `window ${windowId} still animating toward target`,
           });
         }
         if (
-          Math.abs(result.right.frame.x - observation.frame.x) > (tolerance ?? DEFAULT_TOLERANCE) ||
-          Math.abs(result.right.frame.y - observation.frame.y) > (tolerance ?? DEFAULT_TOLERANCE)
+          Math.abs(result.success.frame.x - observation.frame.x) >
+            (tolerance ?? DEFAULT_TOLERANCE) ||
+          Math.abs(result.success.frame.y - observation.frame.y) > (tolerance ?? DEFAULT_TOLERANCE)
         ) {
           observeMovement?.({
             ...observation,
-            frame: result.right.frame,
+            frame: result.success.frame,
             capabilities: {
               ...observation.capabilities,
               movable: "supported",
@@ -1016,7 +1047,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
             },
           });
         }
-        return result.right;
+        return result.success;
       });
 
     interface ChosenCorner {
@@ -1076,11 +1107,11 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
           const chosen = chooseCorner(display, size);
           const target = cornerTarget(display, chosen.corner, size, chosen.visibility);
 
-          const result = yield* Effect.either(
+          const result = yield* Effect.result(
             writeFrame(id, target, PARKING_ACCEPTANCE_PT, display.id),
           );
-          if (result._tag === "Left") {
-            return yield* Effect.fail(result.left);
+          if (result._tag === "Failure") {
+            return yield* Effect.fail(result.failure);
           }
           shutdownRestoreIntents.set(id, {
             frame: { ...observation.frame },
@@ -1093,7 +1124,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
               ...current,
               parkedFrames: new Map(current.parkedFrames).set(
                 id,
-                result.right.frame satisfies Frame,
+                result.success.frame satisfies Frame,
               ),
             });
           }
@@ -1161,8 +1192,8 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
         for (const { id, frame } of floatingRestores(workspace, display, (id) =>
           world.windows.get(id),
         )) {
-          const result = yield* Effect.either(writeFrame(id, frame, 1));
-          if (result._tag === "Left") return yield* Effect.fail(result.left);
+          const result = yield* Effect.result(writeFrame(id, frame, 1));
+          if (result._tag === "Failure") return yield* Effect.fail(result.failure);
           const current = world.workspaces.get(workspaceName);
           if (current !== undefined && current.parkedFrames.has(id)) {
             const parkedFrames = new Map(current.parkedFrames);
@@ -1343,21 +1374,24 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
               } satisfies StepFailure);
             }
             beginCommandFocus(action.windowId);
-            const attempted = yield* Effect.either(
+            const attempted = yield* Effect.result(
               adapter.focusWindow(action.windowId, {
                 fingerprint: windowIdentityFingerprint(observation),
               }),
             );
-            if (attempted._tag === "Left") {
-              if (attempted.left.code === "stale") yield* refreshWindowAfterStale(action.windowId);
+            if (attempted._tag === "Failure") {
+              if (attempted.failure.code === "stale")
+                yield* refreshWindowAfterStale(action.windowId);
               return yield* Effect.fail({
                 code:
-                  attempted.left.code === "stale" ? "inventory_stale" : "window_not_controllable",
-                message: attempted.left.detail ?? "focus refused",
+                  attempted.failure.code === "stale"
+                    ? "inventory_stale"
+                    : "window_not_controllable",
+                message: attempted.failure.detail ?? "focus refused",
               } satisfies StepFailure);
             }
-            rememberCommandFocusEcho(action.windowId, attempted.right.focused);
-            const result = attempted.right;
+            rememberCommandFocusEcho(action.windowId, attempted.success.focused);
+            const result = attempted.success;
             if (!focusSatisfied(result, observation)) {
               if (result.error?.code === "stale") yield* refreshWindowAfterStale(action.windowId);
               return yield* Effect.fail({
@@ -1542,24 +1576,24 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
           id: `plan:e${world.epoch}:${Math.floor(clock.now())}`,
           steps,
         };
-        const submitted = yield* Effect.either(queue.submit(unit));
-        if (submitted._tag === "Left") {
+        const submitted = yield* Effect.result(queue.submit(unit));
+        if (submitted._tag === "Failure") {
           bus.publish("diagnostic", {
-            code: submitted.left.code,
+            code: submitted.failure.code,
             detail: "plan submission rejected",
           });
           return {
             applied: 0,
             failure: {
               code:
-                submitted.left.code === "queue_full"
+                submitted.failure.code === "queue_full"
                   ? "queue_full"
-                  : mapStepCode(submitted.left.code),
+                  : mapStepCode(submitted.failure.code),
               message: "plan submission rejected",
             },
           };
         }
-        const receipt = submitted.right;
+        const receipt = submitted.success;
         yield* persistLearningBestEffort();
         if (receipt.status === "failed" && receipt.error !== undefined) {
           bus.publish("diagnostic", {
@@ -1600,8 +1634,8 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
             failure: { code: "internal_error", message: "transaction queue is recovering" },
           };
         }
-        const topology = yield* Effect.either(validatedTopology());
-        if (topology._tag === "Left") {
+        const topology = yield* Effect.result(validatedTopology());
+        if (topology._tag === "Failure") {
           setHealth("degraded");
           bus.publish("topology", { status: "invalid" });
           return {
@@ -1611,15 +1645,15 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
             failure: { code: "inventory_stale", message: "invalid topology observation" },
           };
         }
-        const inventory = yield* Effect.either(validatedInventory());
-        if (inventory._tag === "Left") {
+        const inventory = yield* Effect.result(validatedInventory());
+        if (inventory._tag === "Failure") {
           setHealth("degraded", "inventory_stale");
-          bus.publish("diagnostic", { code: "inventory_invalid", detail: inventory.left });
+          bus.publish("diagnostic", { code: "inventory_invalid", detail: inventory.failure });
           return {
             topology: null,
             windows: null,
             before,
-            failure: { code: "inventory_stale", message: inventory.left },
+            failure: { code: "inventory_stale", message: inventory.failure },
           };
         }
         const authoritativeEmpty =
@@ -1627,11 +1661,11 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
           world.windows.size > 0 &&
           [...world.windows.keys()].every((id) => batch.removals.has(id));
         if (
-          inventory.right.windows.length === 0 &&
-          inventory.right.unavailableWindowIds.length === 0 &&
-          inventory.right.closedWindowIds.length === 0 &&
+          inventory.success.windows.length === 0 &&
+          inventory.success.unavailableWindowIds.length === 0 &&
+          inventory.success.closedWindowIds.length === 0 &&
           world.windows.size > 0 &&
-          topology.right.displays.length > 0 &&
+          topology.success.displays.length > 0 &&
           !authoritativeEmpty
         ) {
           setHealth("degraded", "inventory_stale");
@@ -1647,9 +1681,9 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
           };
         }
         return {
-          topology: topology.right,
-          windows: inventory.right.windows,
-          inventory: inventory.right,
+          topology: topology.success,
+          windows: inventory.success.windows,
+          inventory: inventory.success,
           before,
           failure: null,
           topologyGeneration,
@@ -1757,12 +1791,12 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
       Effect.gen(function* () {
         for (const id of phase.writtenIds) {
           const expected = world.windows.get(id);
-          const live = yield* Effect.either(adapter.getWindow(id));
+          const live = yield* Effect.result(adapter.getWindow(id));
           if (
             expected === undefined ||
-            live._tag === "Left" ||
-            live.right === null ||
-            windowIdentityFingerprint(live.right) !== windowIdentityFingerprint(expected)
+            live._tag === "Failure" ||
+            live.success === null ||
+            windowIdentityFingerprint(live.success) !== windowIdentityFingerprint(expected)
           ) {
             return {
               planned: phase.actions.length,
@@ -1771,8 +1805,8 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
               failure: { code: "inventory_stale", message: `window ${id} changed during refresh` },
             };
           }
-          verifiedWindows.set(id, live.right);
-          world = { ...world, windows: new Map(world.windows).set(id, live.right) };
+          verifiedWindows.set(id, live.success);
+          world = { ...world, windows: new Map(world.windows).set(id, live.success) };
         }
         const requiresRefresh =
           phase.outcome.applied > 0 &&
@@ -1798,7 +1832,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
     const runExclusive = <A, E>(inner: Effect.Effect<A, E>): Effect.Effect<A, E> =>
       Effect.acquireUseRelease(
         Effect.gen(function* () {
-          yield* reconcileGate.take(1);
+          yield* Semaphore.take(reconcileGate, 1);
           reconciling = true;
         }),
         () => inner,
@@ -1810,7 +1844,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
             applyPendingFocusSignals();
             commandFocusTarget = null;
             reconciling = false;
-            yield* reconcileGate.release(1);
+            yield* Semaphore.release(reconcileGate, 1);
           }),
       );
 
@@ -1938,7 +1972,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
       Effect.gen(function* () {
         if (lifecycleRunning || stopping || stopped) return;
         lifecycleRunning = true;
-        yield* FiberSet.run(fibers, lifecycleLoop());
+        yield* forkInSet(lifecycleLoop());
       });
 
     const requestReconcile = (awaitSettled: boolean): Effect.Effect<void, CommandError> =>
@@ -2420,12 +2454,12 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
         }
         let incomplete = false;
         for (const cap of [...ctx.preFrames].reverse()) {
-          const observedNow = yield* Effect.either(adapter.getWindow(cap.id));
-          if (observedNow._tag === "Left" || observedNow.right === null) {
+          const observedNow = yield* Effect.result(adapter.getWindow(cap.id));
+          if (observedNow._tag === "Failure" || observedNow.success === null) {
             incomplete = true;
             continue;
           }
-          if (windowIdentityFingerprint(observedNow.right) !== cap.identity) {
+          if (windowIdentityFingerprint(observedNow.success) !== cap.identity) {
             incomplete = true;
             bus.publish("diagnostic", {
               code: "rollback_identity_changed",
@@ -2433,19 +2467,19 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
             });
             continue;
           }
-          if (withinTolerance(observedNow.right.frame, cap.frame, DEFAULT_TOLERANCE)) continue;
-          const written = yield* Effect.either(
+          if (withinTolerance(observedNow.success.frame, cap.frame, DEFAULT_TOLERANCE)) continue;
+          const written = yield* Effect.result(
             adapter.setWindowFrame(cap.id, { ...cap.frame }, { ...cap.expected }),
           );
-          if (written._tag === "Left") {
+          if (written._tag === "Failure") {
             incomplete = true;
             bus.publish("diagnostic", {
               code: "rollback_write_refused",
-              detail: `window ${cap.id}: restoration refused (${written.left.code})`,
+              detail: `window ${cap.id}: restoration refused (${written.failure.code})`,
             });
             continue;
           }
-          if (!withinTolerance(written.right.observed, cap.frame, DEFAULT_TOLERANCE)) {
+          if (!withinTolerance(written.success.observed, cap.frame, DEFAULT_TOLERANCE)) {
             incomplete = true;
           }
         }
@@ -2481,8 +2515,8 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
             trackedIds.kind === "deferred" ? trackedIds.resolve() : trackedIds.ids;
           if (capturedIds === null) return;
           for (const id of capturedIds) {
-            const current = yield* Effect.either(adapter.getWindow(id));
-            if (current._tag === "Left" || current.right === null) {
+            const current = yield* Effect.result(adapter.getWindow(id));
+            if (current._tag === "Failure" || current.success === null) {
               return yield* Effect.fail(
                 new CommandError({
                   code: "inventory_stale",
@@ -2490,7 +2524,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                 }),
               );
             }
-            const captured = current.right;
+            const captured = current.success;
             const identity = windowIdentityFingerprint(captured);
             preFrames.push({
               id,
@@ -2531,8 +2565,8 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                   }),
                 );
               }
-              const windowsFresh = yield* Effect.either(validatedWindows());
-              if (windowsFresh._tag === "Left") {
+              const windowsFresh = yield* Effect.result(validatedWindows());
+              if (windowsFresh._tag === "Failure") {
                 return yield* Effect.fail(
                   new CommandError({
                     code: "inventory_stale",
@@ -2540,8 +2574,8 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                   }),
                 );
               }
-              const topoFresh = yield* Effect.either(validatedTopology());
-              if (topoFresh._tag === "Left") {
+              const topoFresh = yield* Effect.result(validatedTopology());
+              if (topoFresh._tag === "Failure") {
                 return yield* Effect.fail(
                   new CommandError({
                     code: "topology_unstable",
@@ -2551,8 +2585,8 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
               }
               ctx.draft = {
                 ...world,
-                topology: topoFresh.right,
-                windows: new Map(windowsFresh.right.map((o) => [o.id, o])),
+                topology: topoFresh.success,
+                windows: new Map(windowsFresh.success.map((o) => [o.id, o])),
               };
               const draftError = validateDraft?.(ctx.draft) ?? null;
               if (draftError !== null) return yield* Effect.fail(draftError);
@@ -2593,11 +2627,11 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                 Effect.gen(function* () {
                   const windows = new Map(start.windows);
                   for (const cap of ctx.preFrames) {
-                    const current = yield* Effect.either(adapter.getWindow(cap.id));
+                    const current = yield* Effect.result(adapter.getWindow(cap.id));
                     if (
-                      current._tag === "Left" ||
-                      current.right === null ||
-                      windowIdentityFingerprint(current.right) !== cap.identity
+                      current._tag === "Failure" ||
+                      current.success === null ||
+                      windowIdentityFingerprint(current.success) !== cap.identity
                     ) {
                       return yield* Effect.fail(
                         new CommandError({
@@ -2610,8 +2644,8 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                     windows.set(
                       cap.id,
                       retained === undefined
-                        ? current.right
-                        : { ...current.right, capabilities: retained.capabilities },
+                        ? current.success
+                        : { ...current.success, capabilities: retained.capabilities },
                     );
                   }
                   return { ...start, windows };
@@ -2662,7 +2696,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                           }),
                         );
                       }
-                      const result = yield* Effect.either(
+                      const result = yield* Effect.result(
                         writeFrame(
                           wr.windowId,
                           wr.frame,
@@ -2674,18 +2708,18 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                           observeMovement,
                         ),
                       );
-                      if (result._tag === "Left") {
-                        if (result.left.code === "inventory_stale") {
+                      if (result._tag === "Failure") {
+                        if (result.failure.code === "inventory_stale") {
                           return yield* Effect.fail(
                             new CommandError({
                               code: "inventory_stale",
-                              message: `window ${wr.windowId}: ${result.left.message}`,
+                              message: `window ${wr.windowId}: ${result.failure.message}`,
                             }),
                           );
                         }
                         lastError = new CommandError({
-                          code: mapStepCode(result.left.code),
-                          message: `window ${wr.windowId}: ${result.left.message}`,
+                          code: mapStepCode(result.failure.code),
+                          message: `window ${wr.windowId}: ${result.failure.message}`,
                         });
                         retryDraft = yield* refreshCaptured(attemptDraft);
                         verified = false;
@@ -2695,10 +2729,10 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                         ...attemptDraft,
                         windows: new Map(attemptDraft.windows).set(wr.windowId, {
                           ...observation,
-                          frame: result.right.frame,
+                          frame: result.success.frame,
                         }),
                       };
-                      if (result.right.outcome === "progressing") {
+                      if (result.success.outcome === "progressing") {
                         lastError = new CommandError({
                           code: "geometry_rejected",
                           message: `window ${wr.windowId} did not settle for ${policy} layout`,
@@ -2758,28 +2792,28 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                   const results: PlatformBatchOperationResult[] = [];
                   for (const operation of operations) {
                     if (operation.kind === "focus") {
-                      const outcome = yield* Effect.either(
+                      const outcome = yield* Effect.result(
                         adapter.focusWindow(operation.windowId, operation.expectedIdentity),
                       );
                       results.push(
-                        outcome._tag === "Left"
-                          ? { operationId: operation.operationId, error: outcome.left }
-                          : { operationId: operation.operationId, ...outcome.right },
+                        outcome._tag === "Failure"
+                          ? { operationId: operation.operationId, error: outcome.failure }
+                          : { operationId: operation.operationId, ...outcome.success },
                       );
                       continue;
                     }
-                    const outcome = yield* Effect.either(
+                    const outcome = yield* Effect.result(
                       adapter.setWindowFrame(
                         operation.windowId,
                         operation.frame,
                         operation.expectedIdentity,
                       ),
                     );
-                    if (outcome._tag === "Left") {
-                      results.push({ operationId: operation.operationId, error: outcome.left });
+                    if (outcome._tag === "Failure") {
+                      results.push({ operationId: operation.operationId, error: outcome.failure });
                       continue;
                     }
-                    const write = outcome.right;
+                    const write = outcome.success;
                     const result: Mutable<PlatformBatchOperationResult> = {
                       operationId: operation.operationId,
                       requested: write.requested,
@@ -2935,10 +2969,10 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                         }),
                       };
                     }
-                    const fallback = yield* Effect.either(retryPolicies(finalDraft));
-                    if (fallback._tag === "Left") return yield* Effect.fail(fallback.left);
-                    finalDraft = fallback.right.draft;
-                    applied += fallback.right.writes;
+                    const fallback = yield* Effect.result(retryPolicies(finalDraft));
+                    if (fallback._tag === "Failure") return yield* Effect.fail(fallback.failure);
+                    finalDraft = fallback.success.draft;
+                    applied += fallback.success.writes;
                     recoveredWithFallback = true;
                     break;
                   }
@@ -2975,8 +3009,8 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                     (outcome === "stableClamp" &&
                       (wr.parkingDisplayId !== undefined || confirmedStableClamp)));
                 const result = acceptedInitial
-                  ? { _tag: "Right" as const, right: { frame: observed, outcome } }
-                  : yield* Effect.either(
+                  ? { _tag: "Success" as const, success: { frame: observed, outcome } }
+                  : yield* Effect.result(
                       writeFrame(
                         wr.windowId,
                         wr.frame,
@@ -2988,35 +3022,35 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                         observeMovement,
                       ),
                     );
-                if (result._tag === "Left") {
-                  if (retryLayoutPolicies && result.left.code !== "inventory_stale") {
-                    const fallback = yield* Effect.either(retryPolicies(finalDraft));
-                    if (fallback._tag === "Left") return yield* Effect.fail(fallback.left);
-                    finalDraft = fallback.right.draft;
-                    applied += fallback.right.writes;
+                if (result._tag === "Failure") {
+                  if (retryLayoutPolicies && result.failure.code !== "inventory_stale") {
+                    const fallback = yield* Effect.result(retryPolicies(finalDraft));
+                    if (fallback._tag === "Failure") return yield* Effect.fail(fallback.failure);
+                    finalDraft = fallback.success.draft;
+                    applied += fallback.success.writes;
                     recoveredWithFallback = true;
                     break;
                   }
                   return yield* Effect.fail(
                     new CommandError({
-                      code: mapStepCode(result.left.code),
-                      message: `window ${wr.windowId}: ${result.left.message}; target=${JSON.stringify(wr.frame)}${result.left.diagnostic === undefined ? "" : `; ${result.left.diagnostic}`}`,
+                      code: mapStepCode(result.failure.code),
+                      message: `window ${wr.windowId}: ${result.failure.message}; target=${JSON.stringify(wr.frame)}${result.failure.diagnostic === undefined ? "" : `; ${result.failure.diagnostic}`}`,
                     }),
                   );
                 }
-                if (result.right.outcome === "progressing") {
+                if (result.success.outcome === "progressing") {
                   if (retryLayoutPolicies) {
                     finalDraft = {
                       ...finalDraft,
                       windows: new Map(finalDraft.windows).set(wr.windowId, {
                         ...observation,
-                        frame: result.right.frame,
+                        frame: result.success.frame,
                       }),
                     };
-                    const fallback = yield* Effect.either(retryPolicies(finalDraft));
-                    if (fallback._tag === "Left") return yield* Effect.fail(fallback.left);
-                    finalDraft = fallback.right.draft;
-                    applied += fallback.right.writes;
+                    const fallback = yield* Effect.result(retryPolicies(finalDraft));
+                    if (fallback._tag === "Failure") return yield* Effect.fail(fallback.failure);
+                    finalDraft = fallback.success.draft;
+                    applied += fallback.success.writes;
                     recoveredWithFallback = true;
                     break;
                   }
@@ -3042,7 +3076,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                     ...finalDraft,
                     windows: new Map(finalDraft.windows).set(wr.windowId, {
                       ...observation,
-                      frame: result.right.frame,
+                      frame: result.success.frame,
                     }),
                   };
                 }
@@ -3055,7 +3089,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                         ...workspace,
                         parkedFrames: new Map(workspace.parkedFrames).set(
                           wr.windowId,
-                          result.right.frame,
+                          result.success.frame,
                         ),
                       }),
                     };
@@ -3090,10 +3124,10 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                   );
                 });
                 if (!targetsVerified) {
-                  const fallback = yield* Effect.either(retryPolicies(finalDraft));
-                  if (fallback._tag === "Left") return yield* Effect.fail(fallback.left);
-                  finalDraft = fallback.right.draft;
-                  applied += fallback.right.writes;
+                  const fallback = yield* Effect.result(retryPolicies(finalDraft));
+                  if (fallback._tag === "Failure") return yield* Effect.fail(fallback.failure);
+                  finalDraft = fallback.success.draft;
+                  applied += fallback.success.writes;
                 }
               }
               const focusResult = batch.operations[built.writes.length];
@@ -3357,11 +3391,14 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
         const candidate =
           mode === "delta" ? applyConfigDelta(config, raw) : applyConfigFull(config, raw);
         if (configSource.prepare !== undefined) {
-          const prepared = yield* Effect.either(configSource.prepare(candidate, mode));
-          if (prepared._tag === "Left") {
+          const prepared = yield* Effect.result(configSource.prepare(candidate, mode));
+          if (prepared._tag === "Failure") {
             setHealth("degraded", "config_invalid");
-            bus.publish("config", { status: "invalid", issues: prepared.left.issues.slice(0, 4) });
-            return { type: "configChecked", valid: false, issues: [...prepared.left.issues] };
+            bus.publish("config", {
+              status: "invalid",
+              issues: prepared.failure.issues.slice(0, 4),
+            });
+            return { type: "configChecked", valid: false, issues: [...prepared.failure.issues] };
           }
         }
         yield* failIfStopping();
@@ -3776,7 +3813,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                   }),
                 );
               }
-              const outcome = yield* Effect.either(
+              const outcome = yield* Effect.result(
                 Effect.gen(function* () {
                   const observed = yield* writeAndRead(requested);
                   const probesWidth =
@@ -3858,17 +3895,17 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                   };
                 }),
               );
-              const restored = yield* Effect.either(restore());
-              if (restored._tag === "Left") {
+              const restored = yield* Effect.result(restore());
+              if (restored._tag === "Failure") {
                 return yield* Effect.fail(
                   new CommandError({
                     code: "geometry_verification_failed",
-                    message: `limit probe aborted and original frame restoration failed: ${restored.left.message}`,
+                    message: `limit probe aborted and original frame restoration failed: ${restored.failure.message}`,
                   }),
                 );
               }
-              if (outcome._tag === "Left") return yield* Effect.fail(outcome.left);
-              return outcome.right;
+              if (outcome._tag === "Failure") return yield* Effect.fail(outcome.failure);
+              return outcome.success;
             });
 
           return yield* Effect.onExit(
@@ -3908,12 +3945,12 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                 positionObserved.width === originalFrame.width &&
                 positionObserved.height === originalFrame.height &&
                 safelyParked(positionObserved);
-              const capabilityRestore = yield* Effect.either(restore());
-              if (capabilityRestore._tag === "Left") {
+              const capabilityRestore = yield* Effect.result(restore());
+              if (capabilityRestore._tag === "Failure") {
                 return yield* Effect.fail(
                   new CommandError({
                     code: "geometry_verification_failed",
-                    message: `capability probe aborted and original frame restoration failed: ${capabilityRestore.left.message}`,
+                    message: `capability probe aborted and original frame restoration failed: ${capabilityRestore.failure.message}`,
                   }),
                 );
               }
@@ -4042,8 +4079,8 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                   const previousObservationStoreFailed = observationStoreFailed;
                   const previousDirty = learningDirty;
                   setLearning(setVerifiedConstraints(learning, key, verifiedConstraints));
-                  const persisted = yield* Effect.either(persistLearning());
-                  if (persisted._tag === "Left") {
+                  const persisted = yield* Effect.result(persistLearning());
+                  if (persisted._tag === "Failure") {
                     learning = previousLearning;
                     persistedLearning = previousPersistedLearning;
                     observationRevision = previousObservationRevision;
@@ -4053,7 +4090,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                     return yield* Effect.fail(
                       new CommandError({
                         code: "internal_error",
-                        message: `observation persistence failed: ${persisted.left.message}`,
+                        message: `observation persistence failed: ${persisted.failure.message}`,
                       }),
                     );
                   }
@@ -4469,14 +4506,14 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                 if (neighborId === null) {
                   return;
                 }
-                const applied = yield* Effect.either(
+                const applied = yield* Effect.result(
                   applyAction({ kind: "focusWindow", windowId: neighborId }),
                 );
-                if (applied._tag === "Left") {
+                if (applied._tag === "Failure") {
                   return yield* Effect.fail(
                     new CommandError({
-                      code: mapStepCode(applied.left.code),
-                      message: applied.left.message,
+                      code: mapStepCode(applied.failure.code),
+                      message: applied.failure.message,
                     }),
                   );
                 }
@@ -4672,12 +4709,12 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
             }
             yield* runExclusive(
               Effect.gen(function* () {
-                const applied = yield* Effect.either(
+                const applied = yield* Effect.result(
                   applyAction({ kind: "focusWindow", windowId: command.windowId }),
                 );
                 // Command stays success-tolerant (existing contract), but
                 // engine focus intent records only REAL successes.
-                if (applied._tag === "Right") {
+                if (applied._tag === "Success") {
                   focusGeneration += 1;
                   hasAuthoritativeFocus = true;
                   world = {
@@ -4685,11 +4722,11 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                     focusIntent: { id: command.windowId, generation: focusGeneration },
                   };
                   world = recordFocusedMember(world, command.windowId, true);
-                } else if (applied.left.code !== "window_not_controllable") {
+                } else if (applied.failure.code !== "window_not_controllable") {
                   return yield* Effect.fail(
                     new CommandError({
-                      code: mapStepCode(applied.left.code),
-                      message: applied.left.message,
+                      code: mapStepCode(applied.failure.code),
+                      message: applied.failure.message,
                     }),
                   );
                 }
@@ -4721,16 +4758,16 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                     };
             const outcome = yield* runExclusive(
               Effect.gen(function* () {
-                const written = yield* Effect.either(writeFrame(command.windowId, target));
+                const written = yield* Effect.result(writeFrame(command.windowId, target));
                 yield* persistLearningBestEffort();
                 return written;
               }),
             );
-            if (outcome._tag === "Left") {
+            if (outcome._tag === "Failure") {
               return yield* Effect.fail(
                 new CommandError({
-                  code: mapStepCode(outcome.left.code),
-                  message: outcome.left.message,
+                  code: mapStepCode(outcome.failure.code),
+                  message: outcome.failure.message,
                 }),
               );
             }
@@ -4759,19 +4796,19 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
     };
 
     const decodeInspection = (raw: WindowInspection, id: WindowId | undefined, pid?: number) => {
-      const parsed = Schema.decodeUnknownEither(WindowInspection)(raw);
+      const parsed = Schema.decodeUnknownResult(WindowInspection)(raw);
       if (
-        Either.isLeft(parsed) ||
-        (parsed.right.window !== null && parsed.right.window.id !== id) ||
-        (parsed.right.diagnostics !== undefined &&
-          (parsed.right.diagnostics.target.windowId !== (id ?? null) ||
-            (pid !== undefined && parsed.right.diagnostics.target.pid !== pid)))
+        Result.isFailure(parsed) ||
+        (parsed.success.window !== null && parsed.success.window.id !== id) ||
+        (parsed.success.diagnostics !== undefined &&
+          (parsed.success.diagnostics.target.windowId !== (id ?? null) ||
+            (pid !== undefined && parsed.success.diagnostics.target.pid !== pid)))
       ) {
         return Effect.fail(
           new CommandError({ code: "inventory_stale", message: "invalid live window inspection" }),
         );
       }
-      return Effect.succeed(parsed.right);
+      return Effect.succeed(parsed.success);
     };
 
     const observeWindow = (
@@ -5071,9 +5108,9 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
     const collectShutdownReport = (
       restoration: ShutdownRestoration,
     ): Effect.Effect<ShutdownReport> =>
-      Effect.map(Effect.either(adapter.getWindows()), (inventory) =>
-        inventory._tag === "Right"
-          ? buildShutdownReport([...inventory.right], restoration, "live")
+      Effect.map(Effect.result(adapter.getWindows()), (inventory) =>
+        inventory._tag === "Success"
+          ? buildShutdownReport([...inventory.success], restoration, "live")
           : buildShutdownReport([...world.windows.values()], restoration, "committed"),
       );
 
@@ -5201,7 +5238,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
               let incomplete = false;
               for (const member of [...attempted].reverse()) {
                 const expected = { fingerprint: windowIdentityFingerprint(member) };
-                const restored = yield* Effect.either(
+                const restored = yield* Effect.result(
                   writeFrame(
                     member.id,
                     member.frame,
@@ -5212,13 +5249,13 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                     expected,
                   ),
                 );
-                const current = yield* Effect.either(adapter.getWindow(member.id));
+                const current = yield* Effect.result(adapter.getWindow(member.id));
                 if (
-                  restored._tag === "Left" ||
-                  current._tag === "Left" ||
-                  current.right === null ||
-                  windowIdentityFingerprint(current.right) !== expected.fingerprint ||
-                  !withinTolerance(current.right.frame, member.frame, DEFAULT_TOLERANCE)
+                  restored._tag === "Failure" ||
+                  current._tag === "Failure" ||
+                  current.success === null ||
+                  windowIdentityFingerprint(current.success) !== expected.fingerprint ||
+                  !withinTolerance(current.success.frame, member.frame, DEFAULT_TOLERANCE)
                 ) {
                   incomplete = true;
                 }
@@ -5229,7 +5266,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
               }
             }),
           );
-          const admitted = yield* Effect.either(
+          const admitted = yield* Effect.result(
             Effect.onExit(
               Effect.gen(function* () {
                 for (const member of members) {
@@ -5318,18 +5355,18 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
               () => (committed ? Effect.void : rollback),
             ),
           );
-          if (admitted._tag === "Left") {
+          if (admitted._tag === "Failure") {
             for (const member of members) startupQuarantine.add(member.id);
             bus.publish("diagnostic", {
               code: "startup_admission_failed",
-              detail: `workspace ${name}: ${admitted.left.message}`,
+              detail: `workspace ${name}: ${admitted.failure.message}`,
             });
           }
         }
       });
 
     const runOperation = <A, E>(operation: Effect.Effect<A, E>): Effect.Effect<A, E> =>
-      Effect.flatMap(FiberSet.run(fibers, operation), (fiber) =>
+      Effect.flatMap(forkInSet(operation), (fiber) =>
         Fiber.join(fiber).pipe(
           Effect.onInterrupt(() => Fiber.interrupt(fiber).pipe(Effect.asVoid)),
         ),
@@ -5409,22 +5446,22 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
           // never briefly swallows bindings while the native tap is active.
           yield* setNativeHotkeySwallowing(!world.paused);
           let startupReady = false;
-          const loaded = yield* Effect.either(configSource.load());
-          if (loaded._tag === "Right") {
-            const parsed = parseConfigSafe(loaded.right);
+          const loaded = yield* Effect.result(configSource.load());
+          if (loaded._tag === "Success") {
+            const parsed = parseConfigSafe(loaded.success);
             if (parsed.ok) {
               const prepared =
                 configSource.prepare === undefined
-                  ? Either.right(undefined)
-                  : yield* Effect.either(configSource.prepare(parsed.config, "full"));
-              if (prepared._tag === "Right") {
+                  ? Result.succeed(undefined)
+                  : yield* Effect.result(configSource.prepare(parsed.config, "full"));
+              if (prepared._tag === "Success") {
                 config = parsed.config;
                 if (options.initialLayout === undefined) syncConfiguredWorkspaces();
               } else {
                 setHealth("degraded", "config_invalid");
                 bus.publish("config", {
                   status: "invalid",
-                  issues: prepared.left.issues.slice(0, 4),
+                  issues: prepared.failure.issues.slice(0, 4),
                 });
               }
             } else setHealth("degraded", "config_invalid");
@@ -5437,21 +5474,20 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
           }
 
           if (observationStore !== undefined) {
-            yield* FiberSet.run(
-              fibers,
+            yield* forkInSet(
               Stream.runForEach(observationStore.changes(observationRevision), (snapshot) =>
                 Effect.gen(function* () {
-                  const installed = yield* Effect.either(
+                  const installed = yield* Effect.result(
                     runExclusive(installObservationSnapshot(snapshot)),
                   );
-                  if (installed._tag === "Left") {
-                    setHealth("degraded", `observation_store_${installed.left.code}`);
+                  if (installed._tag === "Failure") {
+                    setHealth("degraded", `observation_store_${installed.failure.code}`);
                     return;
                   }
-                  if (installed.right && startupReady) yield* Effect.ignore(gatedReconcile());
+                  if (installed.success && startupReady) yield* Effect.ignore(gatedReconcile());
                 }),
               ).pipe(
-                Effect.catchAll((error) =>
+                Effect.catch((error) =>
                   Effect.sync(() => {
                     setHealth("degraded", `observation_store_${error.code}`);
                   }),
@@ -5461,13 +5497,12 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
           }
 
           // Hotload: delta-reload each change; invalid candidate keeps prior.
-          yield* FiberSet.run(
-            fibers,
+          yield* forkInSet(
             Stream.runForEach(configSource.changes(), () =>
               Effect.gen(function* () {
-                const candidate = yield* Effect.either(configSource.load());
-                if (candidate._tag === "Left") return;
-                const parsed = parseConfigSafe(candidate.right);
+                const candidate = yield* Effect.result(configSource.load());
+                if (candidate._tag === "Failure") return;
+                const parsed = parseConfigSafe(candidate.success);
                 if (!parsed.ok) {
                   setHealth("degraded", "config_invalid");
                   bus.publish("config", {
@@ -5476,14 +5511,14 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
                   });
                   return;
                 }
-                const next = applyConfigDelta(config, candidate.right);
+                const next = applyConfigDelta(config, candidate.success);
                 if (configSource.prepare !== undefined) {
-                  const prepared = yield* Effect.either(configSource.prepare(next, "delta"));
-                  if (prepared._tag === "Left") {
+                  const prepared = yield* Effect.result(configSource.prepare(next, "delta"));
+                  if (prepared._tag === "Failure") {
                     setHealth("degraded", "config_invalid");
                     bus.publish("config", {
                       status: "invalid",
-                      issues: prepared.left.issues.slice(0, 4),
+                      issues: prepared.failure.issues.slice(0, 4),
                     });
                     return;
                   }
@@ -5500,8 +5535,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
           // single-consumer AsyncIterable): focus signals AND reconcile
           // requests are consumed from one ordered runForEach — never two
           // competing subscribers (review round 3 final, issue 1).
-          yield* FiberSet.run(
-            fibers,
+          yield* forkInSet(
             Stream.runForEach(adapter.events, (event) =>
               Effect.gen(function* () {
                 // Stall telemetry is identification, not layout input: record
@@ -5553,7 +5587,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
           if (options.initialLayout === undefined) {
             yield* runOperation(
               runExclusive(
-                Effect.zipRight(
+                Effect.andThen(
                   preserveOrdinaryStartup(),
                   Effect.sync(() => {
                     // Membership now exists, so retain intermediate tiled
@@ -5571,7 +5605,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
             }
           }
 
-          if (options.initialLayout !== undefined) yield* Effect.yieldNow();
+          if (options.initialLayout !== undefined) yield* Effect.yieldNow;
           startupReady = true;
 
           bus.publish("health", { state: health.state, issues: [...health.issues] });
@@ -5615,7 +5649,7 @@ export const createEngine = (options: EngineOptions): Effect.Effect<Engine> =>
               shutdownReport = report;
               yield* Deferred.succeed(stopDone, report);
             }),
-          ).pipe(Effect.zipRight(Deferred.await(stopDone)));
+          ).pipe(Effect.andThen(Deferred.await(stopDone)));
         }),
       execute: (command: Command) =>
         Effect.suspend(() =>

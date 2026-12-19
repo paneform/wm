@@ -30,7 +30,7 @@ export const InsertWindowAction = Schema.Struct({
   windowId: Schema.String,
   workspace: Schema.String,
   beside: Schema.optional(Schema.String),
-  axis: Schema.optional(Schema.Literal("vertical", "horizontal")),
+  axis: Schema.optional(Schema.Literals(["vertical", "horizontal"])),
   floating: Schema.optional(Schema.Boolean),
 });
 export interface InsertWindowAction extends Schema.Schema.Type<typeof InsertWindowAction> {}
@@ -78,10 +78,10 @@ export interface AssignWorkspaceDisplayAction extends Schema.Schema.Type<
 export const LearnConstraintsAction = Schema.Struct({
   kind: Schema.Literal("learnConstraints"),
   windowId: Schema.String,
-  minWidth: Schema.optional(Schema.Number),
-  maxWidth: Schema.optional(Schema.Number),
-  minHeight: Schema.optional(Schema.Number),
-  maxHeight: Schema.optional(Schema.Number),
+  minWidth: Schema.optional(Schema.Finite),
+  maxWidth: Schema.optional(Schema.Finite),
+  minHeight: Schema.optional(Schema.Finite),
+  maxHeight: Schema.optional(Schema.Finite),
 });
 export interface LearnConstraintsAction extends Schema.Schema.Type<typeof LearnConstraintsAction> {}
 
@@ -92,7 +92,7 @@ export const EmitDiagnosticAction = Schema.Struct({
 });
 export interface EmitDiagnosticAction extends Schema.Schema.Type<typeof EmitDiagnosticAction> {}
 
-export const Action = Schema.Union(
+export const Action = Schema.Union([
   SetFrameAction,
   SetPositionAction,
   FocusWindowAction,
@@ -105,7 +105,7 @@ export const Action = Schema.Union(
   AssignWorkspaceDisplayAction,
   LearnConstraintsAction,
   EmitDiagnosticAction,
-);
+]);
 export type Action = typeof Action.Type;
 
 /** Stable dedupe key for a plan (identical actions collapse). */

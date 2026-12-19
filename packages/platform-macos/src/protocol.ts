@@ -1,4 +1,4 @@
-import { Either, Schema } from "effect";
+import { Result, Schema } from "effect";
 import {
   type ExpectedWindowIdentity,
   PlatformEvent,
@@ -105,28 +105,28 @@ const BatchOperationResult = Schema.Struct({
   operationId: Schema.String,
   requested: Schema.optional(
     Schema.Struct({
-      x: Schema.Number,
-      y: Schema.Number,
-      width: Schema.Number,
-      height: Schema.Number,
+      x: Schema.Finite,
+      y: Schema.Finite,
+      width: Schema.Finite,
+      height: Schema.Finite,
     }),
   ),
   observed: Schema.optional(
     Schema.Struct({
-      x: Schema.Number,
-      y: Schema.Number,
-      width: Schema.Number,
-      height: Schema.Number,
+      x: Schema.Finite,
+      y: Schema.Finite,
+      width: Schema.Finite,
+      height: Schema.Finite,
     }),
   ),
   stable: Schema.optional(Schema.Boolean),
-  stableReads: Schema.optional(Schema.Number),
-  frontmostPid: Schema.optional(Schema.Number),
+  stableReads: Schema.optional(Schema.Finite),
+  frontmostPid: Schema.optional(Schema.Finite),
   focused: Schema.optional(Schema.Boolean),
   main: Schema.optional(Schema.Boolean),
   error: Schema.optional(
     Schema.Struct({
-      code: Schema.Literal(
+      code: Schema.Literals([
         "not_found",
         "not_controllable",
         "stale",
@@ -134,15 +134,15 @@ const BatchOperationResult = Schema.Struct({
         "rejected",
         "permission",
         "unavailable",
-      ),
+      ]),
       detail: Schema.optional(Schema.String),
     }),
   ),
 });
 export const BatchResult = Schema.Struct({
   operations: Schema.Array(BatchOperationResult),
-  completed: Schema.Number,
-  failed: Schema.Number,
+  completed: Schema.Finite,
+  failed: Schema.Finite,
 });
 
 export const PingResult = Schema.Struct({
@@ -163,12 +163,12 @@ export const WindowResult = Schema.Struct({
   window: Schema.NullOr(WindowObservation),
 });
 export const FocusResult = Schema.Struct({
-  frontmostPid: Schema.optional(Schema.Number),
+  frontmostPid: Schema.optional(Schema.Finite),
   focused: Schema.optional(Schema.Boolean),
   main: Schema.optional(Schema.Boolean),
   error: Schema.optional(
     Schema.Struct({
-      code: Schema.Literal(
+      code: Schema.Literals([
         "not_found",
         "not_controllable",
         "stale",
@@ -176,7 +176,7 @@ export const FocusResult = Schema.Struct({
         "rejected",
         "permission",
         "unavailable",
-      ),
+      ]),
       detail: Schema.optional(Schema.String),
     }),
   ),
@@ -195,7 +195,7 @@ export interface PermissionStatus extends Schema.Schema.Type<typeof PermissionSt
 
 export const PermissionsResult = Schema.Struct({ permissions: PermissionStatus });
 export const OpenedResult = Schema.Struct({ opened: Schema.Literal(true) });
-export const KeybindsConfiguredResult = Schema.Struct({ configured: Schema.Number });
+export const KeybindsConfiguredResult = Schema.Struct({ configured: Schema.Finite });
 export const HotkeySwallowingResult = Schema.Struct({ swallowing: Schema.Boolean });
 
 export const ErrorBody = Schema.Struct({
@@ -233,7 +233,7 @@ export const KeybindActionEvent = Schema.Struct({
  * the engine representation. Returns the mapped event, or a description of
  * why the message was invalid (never throws, never drops silently).
  */
-const eventByKind: Record<string, Schema.Struct.Type<never>> = {
+const eventByKind: Record<string, Schema.Codec<unknown>> = {
   topology_changed: Schema.Struct({ kind: Schema.Literal("topology_changed") }),
   window_added: Schema.Struct({
     kind: Schema.Literal("window_added"),
@@ -257,23 +257,23 @@ const eventByKind: Record<string, Schema.Struct.Type<never>> = {
   wake: Schema.Struct({ kind: Schema.Literal("wake") }),
   ax_stall: Schema.Struct({
     kind: Schema.Literal("ax_stall"),
-    pid: Schema.Number,
+    pid: Schema.Finite,
     app: Schema.optional(Schema.String),
   }),
-  ax_recover: Schema.Struct({ kind: Schema.Literal("ax_recover"), pid: Schema.Number }),
+  ax_recover: Schema.Struct({ kind: Schema.Literal("ax_recover"), pid: Schema.Finite }),
 };
 
 export type ProtocolIssue = { readonly reason: string };
 
-export function decodePlatformEvent(raw: unknown): Either.Either<PlatformEvent, ProtocolIssue> {
-  const envelope = Schema.decodeUnknownEither(EventEnvelope)(raw);
-  if (Either.isLeft(envelope)) {
-    return Either.left({ reason: "not an event envelope" });
+export function decodePlatformEvent(raw: unknown): Result.Result<PlatformEvent, ProtocolIssue> {
+  const envelope = Schema.decodeUnknownResult(EventEnvelope)(raw);
+  if (Result.isFailure(envelope)) {
+    return Result.fail({ reason: "not an event envelope" });
   }
-  const name = envelope.right.ev;
+  const name = envelope.success.ev;
   const schema = eventByKind[name];
   if (schema === undefined) {
-    return Either.left({ reason: `unknown event "${name}"` });
+    return Result.fail({ reason: `unknown event "${name}"` });
   }
   // The sidecar emits `ev`; the engine union discriminates on `kind`.
   const payload: Record<string, unknown> =
@@ -282,14 +282,14 @@ export function decodePlatformEvent(raw: unknown): Either.Either<PlatformEvent, 
   payload.kind = name;
   // Runtime validation against the member schema; the result is asserted to
   // the engine's PlatformEvent union (the schema map above is exhaustive).
-  const decoded = Schema.decodeUnknownEither(eventByKind[name] as never)(payload) as Either.Either<
+  const decoded = Schema.decodeUnknownResult(eventByKind[name] as never)(payload) as Result.Result<
     unknown,
     unknown
   >;
-  if (Either.isLeft(decoded)) {
-    return Either.left({ reason: `invalid "${name}" event payload` });
+  if (Result.isFailure(decoded)) {
+    return Result.fail({ reason: `invalid "${name}" event payload` });
   }
-  return Either.right(decoded.right as PlatformEvent);
+  return Result.succeed(decoded.success as PlatformEvent);
 }
 
 // ---------------------------------------------------------------------------

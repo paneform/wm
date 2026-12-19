@@ -1,7 +1,10 @@
-import { env } from "$env/dynamic/private";
-import { dev } from "$app/environment";
-import { isPlaygroundPath, requirePlayground } from "$lib/server/playground.js";
-import { error, type Handle } from "@sveltejs/kit";
+import { PLAYGROUND_ENABLED, VERCEL_ENV } from "$app/env/private";
+import { dev } from "$app/env";
+import { isPlaygroundPath, requirePlayground } from "#lib/server/playground.js";
+import { error } from "@sveltejs/kit";
+import type { Handle } from "@sveltejs/kit/hooks";
+
+const env = { PLAYGROUND_ENABLED, VERCEL_ENV };
 
 export const handle: Handle = async ({ event, resolve }) => {
   // Data requests can skip layout loads, so enforce the boundary before routing.

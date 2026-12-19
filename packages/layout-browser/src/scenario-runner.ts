@@ -369,9 +369,9 @@ export async function createScenarioSession(input: unknown): Promise<ScenarioSes
         actualError = commandFailure("wm_not_running", "window manager is not running");
       } else {
         const outcome = await runtime.run(
-          Effect.either(engine.execute(resolveCommand(command, members))),
+          Effect.result(engine.execute(resolveCommand(command, members))),
         );
-        if (outcome._tag === "Left") actualError = outcome.left;
+        if (outcome._tag === "Failure") actualError = outcome.failure;
       }
       if (actualError?.code !== step.expect?.error) {
         throw new Error(

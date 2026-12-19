@@ -45,7 +45,7 @@ function seedWorld(sim: WebPlatformSim): readonly WindowId[] {
 }
 
 const runQuietly = async (engine: Engine, command: Command): Promise<void> => {
-  await Effect.runPromise(Effect.either(engine.execute(command))).catch(() => {});
+  await Effect.runPromise(Effect.result(engine.execute(command))).catch(() => {});
 };
 
 export interface LayoutSimulator extends Omit<LayoutRenderer, "stop"> {
@@ -98,7 +98,7 @@ export async function createLayoutSimulator(
       });
     }
     await runQuietly(runningEngine, { type: "focusWorkspace", name: "1" });
-    await Effect.runPromise(Effect.either(runningEngine.reconcile())).catch(() => {});
+    await Effect.runPromise(Effect.result(runningEngine.reconcile())).catch(() => {});
     ensureCurrent();
 
     const mountedRenderer = mountLayoutRenderer(container, runningEngine, {

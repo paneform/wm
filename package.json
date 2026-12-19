@@ -10,9 +10,9 @@
 		"typecheck": "pnpm -r typecheck"
 	},
 	"devDependencies": {
-		"@oxlint/plugins": "1.80.0",
+		"@oxlint/plugins": "1.98.0",
 		"esbuild": "0.28.2",
-		"oxlint": "1.80.0"
+		"oxlint": "1.98.0"
 	},
 	"engines": {
 		"node": ">=24"

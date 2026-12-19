@@ -10,7 +10,7 @@ import {
   type ObservationSnapshot,
   type ObservationStore,
 } from "@paneform/layout";
-import { Effect, Stream } from "effect";
+import { Cause, Effect, Queue, Stream } from "effect";
 
 const MAX_STORE_BYTES = 4 * 1024 * 1024;
 const DEBOUNCE_MS = 100;
@@ -302,7 +302,7 @@ export function createFileObservationStore(file: string): ObservationStore {
         catch: asStoreError,
       }),
     changes: (afterRevision) =>
-      Stream.asyncPush<ObservationSnapshot, ObservationStoreError>((emit) =>
+      Stream.callback<ObservationSnapshot, ObservationStoreError>((emit) =>
         Effect.acquireRelease(
           Effect.try({
             try: () => {
@@ -316,13 +316,15 @@ export function createFileObservationStore(file: string): ObservationStore {
                 const snapshot = readSnapshot(file);
                 if (snapshot.revision === lastRevision) return;
                 lastRevision = snapshot.revision;
-                emit.single(snapshot);
+                Queue.offerUnsafe(emit, snapshot);
+                void Promise.resolve().then(() => Queue.flushUnsafe(emit));
               } catch (error) {
                 const storeError = asStoreError(error);
                 if (storeError.code === "invalid") {
                   console.error(`[wm-observations] ignored invalid live update: ${storeError.message}`);
                 } else {
-                  emit.fail(storeError);
+                  Queue.failCauseUnsafe(emit, Cause.fail(storeError));
+                  void Promise.resolve().then(() => Queue.flushUnsafe(emit));
                 }
               }
             };
@@ -332,7 +334,8 @@ export function createFileObservationStore(file: string): ObservationStore {
               timer = setTimeout(refresh, DEBOUNCE_MS);
             });
             watcher.on("error", (error) => {
-              emit.fail(asStoreError(error));
+              Queue.failCauseUnsafe(emit, Cause.fail(asStoreError(error)));
+              void Promise.resolve().then(() => Queue.flushUnsafe(emit));
             });
             refresh();
             return { watcher, clear: () => timer !== undefined && clearTimeout(timer) };

@@ -6,7 +6,7 @@ describe("scenario scheduling", () => {
   it("finishes asynchronous interruption cleanup before rejecting a stall", async () => {
     const runtime = createScenarioRuntime();
     let cleaned = false;
-    const cleanup = Effect.zipRight(
+    const cleanup = Effect.andThen(
       runtime.clock.sleep(5),
       Effect.sync(() => {
         cleaned = true;

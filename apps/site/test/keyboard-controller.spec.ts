@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { heroKeyboardChords, keyboardKeys } from "$lib/design/tokens.js";
+import { heroKeyboardChords, keyboardKeys } from "#lib/design/tokens.js";
 import {
   browserKeyboardScheduler,
   createKeyboardController,
   type KeyboardScheduler,
-} from "$lib/hero/keyboard-controller.js";
+} from "#lib/hero/keyboard-controller.js";
 
 class ManualScheduler implements KeyboardScheduler {
   waits: Array<{ resolve: () => void; reject: (reason: string | undefined) => void }> = [];

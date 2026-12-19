@@ -1,6 +1,6 @@
 <script lang="ts">
-  import WmHero from "$lib/hero/WmHero.svelte";
-  import SocialMetadata from "$lib/hero/SocialMetadata.svelte";
+  import WmHero from "#lib/hero/WmHero.svelte";
+  import SocialMetadata from "#lib/hero/SocialMetadata.svelte";
 </script>
 
 <SocialMetadata

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import "$lib/design/global.css";
+  import "#lib/design/global.css";
 
   let { children } = $props();
 </script>

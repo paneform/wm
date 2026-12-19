@@ -62,9 +62,9 @@ describe("ordinary startup layout preservation", () => {
           }),
         getWindow: (id) =>
           blockVerification
-            ? Effect.zipRight(
+            ? Effect.andThen(
                 Deferred.succeed(verificationEntered, undefined),
-                Effect.zipRight(Deferred.await(releaseVerification), fake.adapter.getWindow(id)),
+                Effect.andThen(Deferred.await(releaseVerification), fake.adapter.getWindow(id)),
               )
             : fake.adapter.getWindow(id),
       };
@@ -139,7 +139,7 @@ describe("ordinary startup layout preservation", () => {
         ),
       ),
     );
-    await Effect.runPromise(Effect.yieldNow());
+    await Effect.runPromise(Effect.yieldNow);
     await Effect.runPromise(engine.start());
     expect(fake.frameOf(first)?.width).toBe(492);
     await Effect.runPromise(engine.execute({ type: "pause" }));
@@ -374,12 +374,9 @@ describe("ordinary startup layout preservation", () => {
       setWindowFrame: (id, frame, expected) => {
         calls += 1;
         if (calls !== 1) return fake.adapter.setWindowFrame(id, frame, expected);
-        return Effect.zipRight(
+        return Effect.andThen(
           Deferred.succeed(entered, undefined),
-          Effect.zipRight(
-            Deferred.await(blocked),
-            fake.adapter.setWindowFrame(id, frame, expected),
-          ),
+          Effect.andThen(Deferred.await(blocked), fake.adapter.setWindowFrame(id, frame, expected)),
         );
       },
     };
@@ -396,7 +393,7 @@ describe("ordinary startup layout preservation", () => {
 
     const writesAfterStop = fake.writes().length;
     await Effect.runPromise(Deferred.succeed(blocked, undefined));
-    await Effect.runPromise(Effect.yieldNow());
+    await Effect.runPromise(Effect.yieldNow);
     expect(fake.writes()).toHaveLength(writesAfterStop);
     expect(fake.frameOf(first)).toEqual({ x: 0, y: 0, width: 500, height: 800 });
     expect(fake.frameOf(second)).toEqual({ x: 500, y: 0, width: 500, height: 800 });

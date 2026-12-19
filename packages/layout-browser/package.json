@@ -61,17 +61,17 @@
     "format:check": "oxfmt --check src test scripts scenario.schema.json SCENARIOS.md vite.config.ts vitest.config.ts package.json tsconfig.json tsconfig.build.json .oxlintrc.json .oxfmtrc.json"
   },
   "dependencies": {
-    "effect": "3.22.1"
+    "effect": "4.2.1"
   },
   "devDependencies": {
     "@paneform/layout": "workspace:*",
-    "@types/node": "^24.0.0",
-    "oxfmt": "0.65.0",
-    "oxlint": "1.80.0",
-    "tsx": "^4.20.5",
-    "typescript": "^5.9.0",
-    "vite": "^8.2.2",
-    "vitest": "^4.1.11"
+    "@types/node": "^26.6.12",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
   },
   "peerDependencies": {
     "@paneform/layout": ">=0.1.0-alpha.1 <1"

@@ -1,6 +1,6 @@
 <script lang="ts">
-  import ScenarioPlayer from "$lib/play/ScenarioPlayer.svelte";
-  import { parseHeroScenario } from "$lib/play/hero-scenario.js";
+  import ScenarioPlayer from "#lib/play/ScenarioPlayer.svelte";
+  import { parseHeroScenario } from "#lib/play/hero-scenario.js";
 
   const scenario = parseHeroScenario();
 </script>

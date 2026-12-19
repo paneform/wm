@@ -1,4 +1,4 @@
-import { Effect, Stream } from "effect";
+import { Effect, Queue, Stream } from "effect";
 import type { OsGeometryRequest, OsRuleset } from "./os-rules.js";
 import {
   PlatformError,
@@ -386,11 +386,12 @@ export function createWebPlatformSim(options: WebPlatformSimOptions = {}): WebPl
     for (const listener of listeners) listener(event);
   };
 
-  const eventsStream: Stream.Stream<PlatformEvent> = Stream.asyncPush<PlatformEvent>((emit) =>
+  const eventsStream: Stream.Stream<PlatformEvent> = Stream.callback<PlatformEvent>((emit) =>
     Effect.acquireRelease(
       Effect.sync(() => {
         const listener = (event: PlatformEvent): void => {
-          emit.single(event);
+          Queue.offerUnsafe(emit, event);
+          void Promise.resolve().then(() => Queue.flushUnsafe(emit));
         };
         listeners.add(listener);
         return listener;

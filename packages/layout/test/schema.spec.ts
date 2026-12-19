@@ -21,7 +21,7 @@ import {
   type JsonValue,
 } from "../src/transport.ts";
 
-const decoderOf = <A, I>(schema: Schema.Schema<A, I, never>) => Schema.decodeUnknownSync(schema);
+const decoderOf = <A, I>(schema: Schema.Codec<A, I, never>) => Schema.decodeUnknownSync(schema);
 
 const FRAME = { x: 0, y: 0, width: 800, height: 600 };
 

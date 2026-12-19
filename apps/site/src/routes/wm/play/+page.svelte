@@ -1,6 +1,6 @@
 <script lang="ts">
-  import ScenarioPlayer from "$lib/play/ScenarioPlayer.svelte";
-  import { emptyPlaygroundScenario } from "$lib/play/playground-defaults.js";
+  import ScenarioPlayer from "#lib/play/ScenarioPlayer.svelte";
+  import { emptyPlaygroundScenario } from "#lib/play/playground-defaults.js";
 </script>
 
 <svelte:head>

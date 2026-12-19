@@ -16,8 +16,8 @@
 		keyboardKeys,
 		tokens,
 		type HeroCommand,
-	} from "$lib/design/tokens.js";
-	import { parseHeroScenario } from "$lib/play/hero-scenario.js";
+	} from "#lib/design/tokens.js";
+	import { parseHeroScenario } from "#lib/play/hero-scenario.js";
 	import Workstation, { type ScenePhase } from "./Workstation.svelte";
 	import SiteHeader from "./SiteHeader.svelte";
 	import SiteFooter from "./SiteFooter.svelte";

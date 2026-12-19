@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { mapSurfaceWindows } from "$lib/desktop/surface-adapter.js";
+import { mapSurfaceWindows } from "#lib/desktop/surface-adapter.js";
 
 const frame = { x: 1, y: 2, width: 300, height: 200 };
 

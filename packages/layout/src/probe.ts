@@ -190,13 +190,13 @@ const restoreComponent = (
 ): Effect.Effect<boolean, never> =>
   Effect.gen(function* () {
     for (let attempt = 0; attempt < SETTLE_MAX_READS; attempt++) {
-      const identityCheck = yield* Effect.either(validateIdentity(adapter, id, identity));
-      if (identityCheck._tag === "Left") return false;
-      const written = yield* Effect.either(writeComponent(adapter, id, dimension, originalFrame));
-      if (written._tag === "Left") return false;
-      const settled = yield* Effect.either(settleRead(adapter, clock, id));
-      if (settled._tag === "Left") return false;
-      const observedValue = componentValue(settled.right.observation.frame, dimension);
+      const identityCheck = yield* Effect.result(validateIdentity(adapter, id, identity));
+      if (identityCheck._tag === "Failure") return false;
+      const written = yield* Effect.result(writeComponent(adapter, id, dimension, originalFrame));
+      if (written._tag === "Failure") return false;
+      const settled = yield* Effect.result(settleRead(adapter, clock, id));
+      if (settled._tag === "Failure") return false;
+      const observedValue = componentValue(settled.success.observation.frame, dimension);
       const originalValue = componentValue(originalFrame, dimension);
       if (Math.abs(observedValue - originalValue) <= RESTORE_MATCH_THRESHOLD) return true;
     }
@@ -235,25 +235,25 @@ const probeDimensionOnce = (
 
   return Effect.gen(function* () {
     // Identity validated immediately before every write.
-    const pre = yield* Effect.either(validateIdentity(adapter, id, identity));
-    if (pre._tag === "Left") {
+    const pre = yield* Effect.result(validateIdentity(adapter, id, identity));
+    if (pre._tag === "Failure") {
       return { tag: "abort", reason: "identity changed before probe write" };
     }
 
-    const written = yield* Effect.either(writeComponent(adapter, id, dimension, targetFrame));
-    if (written._tag === "Left") {
+    const written = yield* Effect.result(writeComponent(adapter, id, dimension, targetFrame));
+    if (written._tag === "Failure") {
       return { tag: "outcome", outcome: rejectedOutcome(dimension) };
     }
 
-    const settled = yield* Effect.either(settleRead(adapter, clock, id));
-    if (settled._tag === "Left") {
+    const settled = yield* Effect.result(settleRead(adapter, clock, id));
+    if (settled._tag === "Failure") {
       return { tag: "abort", reason: "readback failed after probe write" };
     }
-    const after = settled.right.observation.frame;
+    const after = settled.success.observation.frame;
 
     // Identity validated again after the write — never mutate a replacement.
-    const post = yield* Effect.either(validateIdentity(adapter, id, identity));
-    if (post._tag === "Left") {
+    const post = yield* Effect.result(validateIdentity(adapter, id, identity));
+    if (post._tag === "Failure") {
       return { tag: "abort", reason: "identity changed after probe write" };
     }
 
@@ -337,14 +337,20 @@ export function runCapabilityProbe(
 
     for (const dimension of dimensions) {
       // Re-read baseline each iteration: earlier restores may shift geometry.
-      const current = yield* Effect.either(
+      const current = yield* Effect.result(
         validateIdentity(adapter, windowId, identitySignature(baseline)),
       );
-      if (current._tag === "Left") {
+      if (current._tag === "Failure") {
         abortReason = "identity changed between probes";
         break;
       }
-      const outcome = yield* probeDimensionOnce(adapter, clock, windowId, dimension, current.right);
+      const outcome = yield* probeDimensionOnce(
+        adapter,
+        clock,
+        windowId,
+        dimension,
+        current.success,
+      );
       if (outcome.tag === "abort") {
         abortReason = outcome.reason;
         break;
